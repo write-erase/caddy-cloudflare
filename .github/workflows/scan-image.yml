@@ -40,38 +40,39 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
 
-      - name: Login to GitHub Container Registry
-        uses: docker/login-action@v4
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Pull image
+      - name: Set image name
         run: |
           IMAGE="ghcr.io/$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]'):latest"
           echo "IMAGE=${IMAGE}" >> $GITHUB_ENV
-          docker pull --platform ${{ matrix.platform }} "${IMAGE}"
 
+      # Trivy reads the image straight from GHCR (--image-src remote) instead of
+      # through the runner's Docker, which can't export a single platform of a
+      # multi-platform image.
       - name: Scan (table in log)
+        env:
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p "${HOME}/.cache/trivy"
           docker run --rm \
-            -v /var/run/docker.sock:/var/run/docker.sock \
+            -e TRIVY_USERNAME -e TRIVY_PASSWORD \
             -v "${HOME}/.cache/trivy:/root/.cache/trivy" \
             -v "${PWD}:/work" -w /work \
             aquasec/trivy:latest image --scanners vuln \
-            --platform ${{ matrix.platform }} \
+            --image-src remote --platform ${{ matrix.platform }} \
             --ignorefile .trivyignore "${IMAGE}"
 
       - name: Scan (SARIF for Security tab)
+        env:
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
         run: |
           docker run --rm \
-            -v /var/run/docker.sock:/var/run/docker.sock \
+            -e TRIVY_USERNAME -e TRIVY_PASSWORD \
             -v "${HOME}/.cache/trivy:/root/.cache/trivy" \
             -v "${PWD}:/work" -w /work \
             aquasec/trivy:latest image --scanners vuln --skip-db-update \
-            --platform ${{ matrix.platform }} \
+            --image-src remote --platform ${{ matrix.platform }} \
             --ignorefile .trivyignore \
             --format sarif --output trivy.sarif "${IMAGE}"
 
