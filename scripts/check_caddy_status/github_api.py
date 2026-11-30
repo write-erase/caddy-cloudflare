@@ -44,20 +44,3 @@ def get_latest_caddy_release():
     except json.JSONDecodeError as e:
         log.error(f"Error decoding GitHub API JSON: {e}")
         sys.exit(1)
-
-
-def get_latest_commit_sha(repo):
-    """Fetches the latest commit SHA for a GitHub repo's default branch.
-    Returns None on failure (non-fatal — caller decides how to handle).
-    """
-    url = f"https://api.github.com/repos/{repo}/commits?per_page=1"
-    try:
-        response = request_with_retry(url, headers=_github_headers(), timeout=30)
-        response.raise_for_status()
-        commits = response.json()
-        if commits and isinstance(commits, list) and len(commits) > 0:
-            return commits[0].get("sha")
-        return None
-    except (requests.exceptions.RequestException, json.JSONDecodeError) as e:
-        log.warn(f"Failed to fetch latest commit for {repo}: {e}")
-        return None

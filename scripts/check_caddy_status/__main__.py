@@ -61,8 +61,9 @@ def main():
 
     # Step 4: Check module updates
     log.info(f"\nStep 3: Checking module updates...")
-    modules_changed, changed_modules, updated_module_state = check_module_updates()
-    save_module_versions(updated_module_state, dry_run)
+    modules_changed, changed_modules, updated_module_state, state_changed = check_module_updates()
+    if state_changed:
+        save_module_versions(updated_module_state, dry_run)
 
     if modules_changed:
         log.set_summary("Module Changes", ", ".join(m.split("/")[-1] for m in changed_modules))
@@ -81,7 +82,7 @@ def main():
         build_reason = "module_update"
 
     log.set_summary("Build Decision", f"{'Yes' if needs_build else 'No'} (reason: {build_reason})")
-    _set_outputs(needs_build=needs_build, version=latest_gh_tag, reason=build_reason, module_update=modules_changed, dry_run=dry_run)
+    _set_outputs(needs_build=needs_build, version=latest_gh_tag, reason=build_reason, module_update=state_changed, dry_run=dry_run)
     log.print_summary()
 
     end_time = datetime.now(timezone.utc)
