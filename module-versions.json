@@ -1,20 +1,21 @@
 {
-  "last_checked": "2026-03-24T17:14:11.577144+00:00",
+  "last_changed": "2026-11-30T12:17:32.179752+00:00",
   "modules": {
     "github.com/caddy-dns/cloudflare": {
       "repo": "caddy-dns/cloudflare",
-      "last_commit_sha": "a8737d095ad5a48ca031cea6ab704057dbc2d250",
-      "last_checked": "2026-03-24T17:14:10.954983+00:00"
+      "version": "v0.2.4"
     },
     "github.com/WeidiDeng/caddy-cloudflare-ip": {
       "repo": "WeidiDeng/caddy-cloudflare-ip",
-      "last_commit_sha": "f53b62aa13cb7ad79c8b47aacc3f2f03989b67e5",
-      "last_checked": "2026-03-24T17:14:11.269019+00:00"
+      "version": "v0.0.0-20231130002422-f53b62aa13cb"
     },
     "github.com/fvbommel/caddy-combine-ip-ranges": {
       "repo": "fvbommel/caddy-combine-ip-ranges",
-      "last_commit_sha": "5624d08f5f9e788816bdd877b7c81280c69b434e",
-      "last_checked": "2026-03-24T17:14:11.577115+00:00"
+      "version": "v0.0.1"
+    },
+    "github.com/mholt/caddy-ratelimit": {
+      "repo": "mholt/caddy-ratelimit",
+      "version": "v0.1.0"
     }
   }
 }
