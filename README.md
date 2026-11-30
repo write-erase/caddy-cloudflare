@@ -36,7 +36,7 @@ This is a fork of [CaddyBuilds/caddy-cloudflare](https://github.com/CaddyBuilds/
 - **Combined Trusted Proxy Ranges**: Includes the [caddy-combine-ip-ranges](https://github.com/fvbommel/caddy-combine-ip-ranges) module, so you can trust Cloudflare's ranges together with your own (for example a local load balancer or private network).
 - **Rate Limiting**: Includes the [caddy-ratelimit](https://github.com/mholt/caddy-ratelimit) module. It does nothing until you add a `rate_limit` block (and `order rate_limit before basic_auth` in global options) to your Caddyfile. Key it on `{client_ip}` with `trusted_proxies cloudflare` set so limits apply per real visitor, not per Cloudflare IP. See the [sample](#sample-caddyfile-with-rate-limiting).
 - **Security Patching**: Builds with the newest stable Go toolchain and forces the latest releases of security-sensitive Go modules (OpenTelemetry, go-jose, `golang.org/x/net`, `golang.org/x/crypto`, chi, klauspost/compress), so fixes land without waiting for Caddy to bump them. A daily check rebuilds the image whenever Alpine packages have updates, with a forced rebuild every Monday as a backstop.
-- **Image Scanning**: The published image is scanned with [Trivy](https://trivy.dev) daily and after every build, with results in the repository's Security tab. See [Automation and Security](#automation-and-security).
+- **Image Scanning**: The published image is scanned with [Trivy](https://trivy.dev) for both platforms daily and after every build, with results in the repository's Security tab. See [Automation and Security](#automation-and-security).
 - **Multi-Platform**: Builds `linux/amd64` (x86_64) and `linux/arm64` (ARM 64-bit) images. Caddy is cross-compiled natively for both, which keeps builds fast.
 - **Manual Trigger**: Allows manual triggering of the build process.
 - **Open Source**: Contributions are welcome under the MIT License.
@@ -334,7 +334,7 @@ tls {
 The [caddy-cloudflare](https://github.com/write-erase/caddy-cloudflare/pkgs/container/caddy-cloudflare) image on GitHub Container Registry provides the following tags:
 
 - **`latest`**:
-  - Always points to the most recent stable release of Caddy with the Cloudflare DNS module.
+  - Always points to the most recent stable release of Caddy with all bundled modules.
   - Automatically updated to ensure you have the latest features and improvements.
 
 - **`<version>`**:
@@ -347,6 +347,8 @@ The [caddy-cloudflare](https://github.com/write-erase/caddy-cloudflare/pkgs/cont
   > **Note:** Starting from version `v2.11.0`, the image also includes the `caddy-cloudflare-ip` module by default.
   >
   > **Note:** Images built from November 2026 onward also include the `caddy-ratelimit` module.
+  >
+  > **Note:** `linux/arm64` images are available starting with `2.11.9`. Older version tags are `linux/amd64` only.
 
   > **Note:** Version tags are rebuilt in place. Base image refreshes, plugin updates and security fixes republish the same tag (e.g. `2.11.9`) with a new image digest, so pull again to get the fixes. To pin an exact build, use the digest (`image: ghcr.io/write-erase/caddy-cloudflare@sha256:...`).
 
@@ -355,7 +357,7 @@ The [caddy-cloudflare](https://github.com/write-erase/caddy-cloudflare/pkgs/cont
 This fork builds for two platforms:
 
 - **linux/amd64**: Standard x86_64 architecture, commonly used in desktop and server environments.
-- **linux/arm64**: ARM 64-bit, for Raspberry Pi 4 and later (64-bit OS), ARM cloud servers such as AWS Graviton, and Docker on Apple Silicon Macs.
+- **linux/arm64**: ARM 64-bit, for Raspberry Pi 3 and later running a 64-bit OS, ARM cloud servers such as AWS Graviton, and Docker on Apple Silicon Macs.
 
 Docker pulls the right one automatically. For other platforms (such as `linux/arm/v7`), use the upstream [CaddyBuilds/caddy-cloudflare](https://github.com/CaddyBuilds/caddy-cloudflare) image.
 

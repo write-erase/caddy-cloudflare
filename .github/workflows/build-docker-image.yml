@@ -41,7 +41,7 @@ on:
         type: boolean
         default: false
       build_reason:
-        description: 'Why this build was triggered (new_caddy_version/module_update)'
+        description: 'Why this build was triggered (new_caddy_version/module_update/base_image_refresh/manual)'
         required: false
         type: string
         default: ''
@@ -199,8 +199,6 @@ jobs:
       - name: Verify built image
         run: |
           IMAGE="ghcr.io/${{ env.REPO_OWNER }}/${{ env.REPO_NAME }}:${{ env.VERSION }}${{ inputs.tag_suffix }}"
-          echo "Pulling ${IMAGE}..."
-          docker pull "${IMAGE}"
           for PLATFORM in linux/amd64 linux/arm64; do
             echo "== ${PLATFORM} =="
             docker pull -q --platform "${PLATFORM}" "${IMAGE}"
@@ -226,8 +224,11 @@ jobs:
           tag_name: ${{ env.VERSION }}
           name: "Caddy v${{ env.VERSION }}"
           body: |
-            New Caddy release detected (build reason: ${{ inputs.build_reason || 'manual' }}).
-            See the full release notes [here](https://github.com/caddyserver/caddy/releases/tag/v${{ env.VERSION }}).
+            Caddy v${{ env.VERSION }} with the Cloudflare DNS, Cloudflare IP, combine IP ranges and rate limit modules, for `linux/amd64` and `linux/arm64`.
+
+            Last build reason: `${{ inputs.build_reason || 'manual' }}`. This release is updated in place when the image is rebuilt for a plugin update.
+
+            See the [Caddy v${{ env.VERSION }} release notes](https://github.com/caddyserver/caddy/releases/tag/v${{ env.VERSION }}).
           draft: false
           prerelease: false
 

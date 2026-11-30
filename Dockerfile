@@ -12,7 +12,8 @@ ARG GO_REPLACES
 ARG GO_TOOLCHAIN
 ARG TARGETOS TARGETARCH
 
-# Build Caddy with the Cloudflare DNS module.
+# Build Caddy with the Cloudflare DNS, Cloudflare IP, combine IP ranges and
+# rate limit modules.
 # Selected Go modules are forced to their newest releases (flags supplied by the
 # workflow via GO_REPLACES) so security fixes arrive before Caddy bumps them.
 # GO_TOOLCHAIN (e.g. go1.27.4) makes Go fetch a newer toolchain than the builder
