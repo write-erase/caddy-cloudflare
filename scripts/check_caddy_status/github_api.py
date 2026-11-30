@@ -16,7 +16,7 @@ def _github_headers():
 
 
 def get_latest_caddy_release():
-    """Fetches the latest release tag (e.g. 'v2.9.1') from the Caddy GitHub repo."""
+    """Fetches the latest release tag (e.g. 'v2.11.9') from the Caddy GitHub repo."""
     url = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
     log.info(f"Fetching latest release from {url}")
 

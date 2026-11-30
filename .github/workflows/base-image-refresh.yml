@@ -3,7 +3,8 @@ name: Base Image Refresh
 # Keeps OS packages (OpenSSL, ca-certificates, etc.) current without rebuilding
 # for no reason:
 #   - Daily: checks the published image for Alpine packages with updates and
-#     rebuilds only if there are any.
+#     rebuilds only if there are any. It checks the amd64 image; arm64 uses the
+#     same Alpine release, so its packages update at the same time.
 #   - Mondays: rebuilds regardless, as a backstop (e.g. official Caddy base
 #     image changes that apk can't see).
 #   - Manual: "Run workflow" checks like the daily run; tick "force" to rebuild.

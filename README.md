@@ -34,7 +34,7 @@ This is a fork of [CaddyBuilds/caddy-cloudflare](https://github.com/CaddyBuilds/
 - **Cloudflare DNS Integration**: Integrates Cloudflare DNS for automatic SSL certificate management.
 - **Cloudflare Proxy IP Trust**: Includes the [caddy-cloudflare-ip](https://github.com/WeidiDeng/caddy-cloudflare-ip) module to automatically trust Cloudflare’s proxy IP ranges, ensuring correct client IP addresses are passed through and logged.
 - **Combined Trusted Proxy Ranges**: Includes the [caddy-combine-ip-ranges](https://github.com/fvbommel/caddy-combine-ip-ranges) module, so you can trust Cloudflare's ranges together with your own (for example a local load balancer or private network).
-- **Rate Limiting**: Includes the [caddy-ratelimit](https://github.com/mholt/caddy-ratelimit) module. It does nothing until you add a `rate_limit` block (and `order rate_limit before basic_auth` in global options) to your Caddyfile. Key it on `{client_ip}` with `trusted_proxies cloudflare` set so limits apply per real visitor, not per Cloudflare IP. See the [sample](#sample-caddyfile-with-rate-limiting).
+- **Rate Limiting**: Includes the [caddy-ratelimit](https://github.com/mholt/caddy-ratelimit) module. It does nothing until you add a `rate_limit` block to your Caddyfile. Key it on `{client_ip}` with `trusted_proxies cloudflare` set so limits apply per real visitor, not per Cloudflare IP. See the [sample](#sample-caddyfile-with-rate-limiting).
 - **Security Patching**: Builds with the newest stable Go toolchain and forces the latest releases of security-sensitive Go modules (OpenTelemetry, go-jose, `golang.org/x/net`, `golang.org/x/crypto`, chi, klauspost/compress), so fixes land without waiting for Caddy to bump them. A daily check rebuilds the image whenever Alpine packages have updates, with a forced rebuild every Monday as a backstop.
 - **Image Scanning**: The published image is scanned with [Trivy](https://trivy.dev) for both platforms daily and after every build, with results in the repository's Security tab. See [Automation and Security](#automation-and-security).
 - **Multi-Platform**: Builds `linux/amd64` (x86_64) and `linux/arm64` (ARM 64-bit) images. Caddy is cross-compiled natively for both, which keeps builds fast.
@@ -57,7 +57,7 @@ services:
     image: ghcr.io/write-erase/caddy-cloudflare:latest
     restart: unless-stopped
     cap_add:
-      - NET_ADMIN
+      - NET_ADMIN # Lets Caddy raise UDP buffer sizes for HTTP/3.
     ports:
       - "80:80"
       - "443:443"
@@ -75,7 +75,7 @@ volumes:
     external: true
   caddy_config:
 ```
-Defining the data volume as [external](https://docs.docker.com/reference/compose-file/volumes/#external) makes sure `docker compose down` does not delete the volume. You may need to create it manually using `docker volume create caddy_data`.
+Defining the data volume as [external](https://docs.docker.com/reference/compose-file/volumes/#external) makes sure `docker compose down -v` does not delete it, so your certificates survive. Compose won't create an external volume, so create it once with `docker volume create caddy_data` before the first `docker compose up`.
 
 Replace `your_cloudflare_api_token` with your actual Cloudflare API token (see [Creating a Cloudflare API Token](#creating-a-cloudflare-api-token)).
 
@@ -97,7 +97,7 @@ services:
       - /home/docker/caddy/site:/srv # Optional, only needed if hosting a static website with Caddy.
       - /home/docker/caddy/data:/data
       - /home/docker/caddy/config:/config
-      - /home/docker/caddy/logs:/var/log/caddy
+      - /home/docker/caddy/logs:/var/log/caddy # Optional, only needed if your Caddyfile writes logs to files.
     environment:
       - CLOUDFLARE_API_TOKEN=your_cloudflare_api_token
       - TZ=America/Chicago
@@ -117,7 +117,7 @@ services:
 The host directories must be writable by the UID:GID you set in `user`. Replace `your_cloudflare_api_token` with your actual Cloudflare API token.
 
 ## Sample Caddyfiles
-Here are sample Caddyfile configurations to get you started. They set up the ACME DNS challenge provider to use Cloudflare and serve a simple static site.
+Here are sample Caddyfile configurations to get you started. They set up the ACME DNS challenge provider to use Cloudflare and serve a simple static site from `/srv`. The first two are also in this repository as [`Caddyfile_global`](Caddyfile_global) and [`Caddyfile_per_site`](Caddyfile_per_site).
 
 ### Global Configuration (Use DNS Challenge for All Sites)
 In this configuration, the ACME DNS challenge provider is set globally, so it applies to all sites served by Caddy.
@@ -150,7 +150,7 @@ example.com {
     encode gzip
 
     tls {
-      # No need to specify dns here, it's already set globally
+        # No need to specify dns here, it's already set globally
     }
 }
 
@@ -164,8 +164,16 @@ another-example.com {
     }
 }
 ```
+
 ### Per-site Configuration
+In this configuration, the DNS challenge provider is set in each site's `tls` block, so you can use it only for the sites that need it.
+
 ```
+# To use your own domain name (with automatic HTTPS), first make
+# sure your domain's A/AAAA DNS records are properly pointed to
+# this machine's public IP, then replace "example.com" below with your
+# domain name.
+
 example.com {
 
     # Set this path to your site's directory.
@@ -242,7 +250,6 @@ Rate limiting is off until you configure it. This example allows each real visit
 ```
 {
     acme_dns cloudflare {env.CLOUDFLARE_API_TOKEN}
-    order rate_limit before basic_auth
 
     servers {
         trusted_proxies cloudflare
@@ -263,7 +270,7 @@ example.com {
 }
 ```
 
-Without `trusted_proxies cloudflare`, `{client_ip}` would be a Cloudflare edge IP, and many visitors would share one limit. See the [caddy-ratelimit docs](https://github.com/mholt/caddy-ratelimit) for more options.
+Without `trusted_proxies cloudflare`, `{client_ip}` would be a Cloudflare edge IP, and many visitors would share one limit. `rate_limit` runs before `basic_auth` by default; use the global `order` option only if you need a different order. See the [caddy-ratelimit docs](https://github.com/mholt/caddy-ratelimit) for more options.
 
 ## Configuration
 ### Creating a Cloudflare API Token
@@ -274,29 +281,26 @@ To use the Cloudflare DNS challenge provider, you'll need to create an API token
    - Go to the Cloudflare dashboard at [dash.cloudflare.com](https://dash.cloudflare.com) and log in with your account credentials.
 
 2. **Navigate to API Tokens**:
-   - Click on your profile icon in the top right corner of the dashboard.
-   - Select "My Profile" from the dropdown menu.
-   - In the left sidebar, click on "API Tokens".
+   - Go to **My Profile** > **API Tokens**.
 
-3. **Create a Custom Token**:
-   - Click the "Create Token" button.
-   - Under the "Custom Token" section, click "Get started".
+3. **Create a Token**:
+   - Select **Create Token**.
+   - Use the **Edit zone DNS** template, or start from scratch.
 
 4. **Configure Token Permissions**:
    - Give your token a name, such as "Caddy DNS-01 Challenge".
-   - Set the permissions as follows:
-     - **Zone - Zone - Read**: Allows the token to Read DNS Zones
+   - Make sure it has both of these permissions:
+     - **Zone - Zone - Read**: Allows the token to read your DNS zones.
      - **Zone - DNS - Edit**: Allows the token to edit DNS records, which is required for the DNS-01 challenge.
 
-5. **Specify Account and Zone Resources**:
-   - Under "Zone Resources", set the following:
-     - **Include - All Zones**: If you want the token to work with all your zones.
-     - **Include - Specific Zone**: Select the specific zone(s) you want the token to have access to.
+5. **Specify Zone Resources**:
+   - Under **Zone Resources**, choose either:
+     - **Include - All zones**: If you want the token to work with all your zones.
+     - **Include - Specific zone**: Select the specific zone(s) you want the token to have access to.
 
 6. **Create and Store the Token**:
-   - Click the "Continue to summary" button.
-   - Review your token settings and click "Create Token".
-   - Copy the generated token and store it in a secure place. You will need this token to set up the environment variable in your Caddy configuration.
+   - Select **Continue to summary**, review the token, then select **Create Token**.
+   - Copy the token and store it somewhere secure. Cloudflare only shows it once.
 
 7. **Set the Environment Variable**:
    - In your deployment environment, set the environment variable `CLOUDFLARE_API_TOKEN` to the value of the token you just created, as shown in the [Docker Compose example](#using-the-pre-built-docker-image).
@@ -307,7 +311,7 @@ By following these steps, you'll have a Cloudflare API token configured with the
 To configure the [ACME DNS challenge](https://caddyserver.com/docs/automatic-https#dns-challenge) provider for all ACME transactions, add the following to your Caddyfile:
 ```
 {
-   acme_dns cloudflare {env.CLOUDFLARE_API_TOKEN}
+  acme_dns cloudflare {env.CLOUDFLARE_API_TOKEN}
 }
 ```
 This configuration sets up the provider to use the Cloudflare DNS module with the API token provided as an environment variable. It ensures that your Caddy server can automatically issue and renew SSL certificates using DNS-01 challenges via Cloudflare.
@@ -318,8 +322,9 @@ See the [sample Caddyfiles](#sample-caddyfiles) for complete examples.
 
 ### Troubleshooting
 
-You may encounter `solving challenges: presenting for challenge: adding temporary record for zone xyz.: got error status: HTTP 403.`
-In such cases, try setting custom DNS resolvers like below to bypass resolver issues:
+- **`got error status: HTTP 403`** when adding the temporary record: the token can't edit DNS for that zone. Check that it has **Zone - Zone - Read** and **Zone - DNS - Edit** permissions and that the zone is included in its Zone Resources.
+- **`Invalid request headers`**: Caddy isn't getting the token. Check that `CLOUDFLARE_API_TOKEN` is set in the container's environment.
+- **`timed out waiting for record to fully propagate`** or **`expected 1 zone, got 0`**: Caddy can't see the record or zone through your local DNS (for example because of `/etc/hosts` entries or a local DNS server). Point the DNS challenge at a public resolver:
 ```
 tls {
   dns cloudflare {env.CLOUDFLARE_API_TOKEN}
@@ -374,6 +379,8 @@ These GitHub Actions workflows keep the image current:
 
 Findings that have been reviewed and accepted are listed, with reasons, in [`.trivyignore`](.trivyignore).
 
+> **Note:** GitHub turns off scheduled workflows in a public repository after 60 days with no repository activity. If that happens, re-enable them from the `Actions` tab.
+
 ## Building Your Own Docker Image
 If you prefer to build your own Docker image, follow these steps.
 
@@ -391,7 +398,7 @@ If you prefer to build your own Docker image, follow these steps.
 
 2. **Enable GitHub Actions**:
    - Go to the `Actions` tab and, if prompted, click "I understand my workflows, go ahead and enable them".
-   - Scheduled workflows are disabled in new forks. Open each scheduled workflow (Check Caddy Releases, Base Image Refresh, Scan Image) and enable it if GitHub shows it as disabled.
+   - Scheduled workflows are disabled in new forks. Open each scheduled workflow (Check Caddy Releases and Trigger Build, Base Image Refresh, Scan Image) and enable it if GitHub shows it as disabled.
 
 3. **Run the first build**:
    - In the `Actions` tab, select the `Build and Push Standard Docker Image` workflow.

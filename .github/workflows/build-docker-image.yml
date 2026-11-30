@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       caddy_version:
-        description: 'Caddy version to build (without v prefix, e.g., 2.8.0). Empty = latest release.'
+        description: 'Caddy version to build (without v prefix, e.g., 2.11.9). Empty = latest release.'
         required: false
         type: string
         default: ''
@@ -12,11 +12,6 @@ on:
         description: 'Dockerfile to use'
         required: true
         type: string
-      tag_suffix:
-        description: 'Suffix for tags (e.g., "-alpine"). Leave empty for standard.'
-        required: false
-        type: string
-        default: ''
       image_title:
         description: 'Image title for OCI labels'
         required: true
@@ -25,11 +20,6 @@ on:
         description: 'Image description for OCI labels'
         required: true
         type: string
-      static_tag:
-        description: 'Additional static tag (e.g., "alpine"). Leave empty for none.'
-        required: false
-        type: string
-        default: ''
       flavor_latest:
         description: 'Whether to tag as latest (auto/true/false)'
         required: false
@@ -81,16 +71,6 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Login to Docker Hub
-        uses: docker/login-action@v4
-        with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
-        env:
-          user: ${{ secrets.DOCKERHUB_USERNAME }}
-          token: ${{ secrets.DOCKERHUB_TOKEN }}
-        if: ${{ env.user != '' && env.token != '' }}
-
       - name: Set Repository Owner and Name in Lowercase
         run: |
           REPO_OWNER=$(echo "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')
@@ -124,6 +104,13 @@ jobs:
             echo "Warning: DOCKERHUB_USERNAME or DOCKERHUB_TOKEN not set. Docker Hub image will not be pushed."
           fi
 
+      - name: Login to Docker Hub
+        if: ${{ env.DOCKERHUB_IMAGE != '' }}
+        uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
       - name: Docker Metadata
         id: meta
         uses: docker/metadata-action@v6
@@ -134,17 +121,16 @@ jobs:
           flavor: |
             latest=${{ inputs.flavor_latest }}
           tags: |
-            type=raw,value=${{ env.VERSION }}${{ inputs.tag_suffix }}
-            ${{ inputs.static_tag != '' && format('type=raw,value={0}', inputs.static_tag) || '' }}
-            type=semver,pattern={{version}}${{ inputs.tag_suffix }},value=${{ env.VERSION }}
-            type=semver,pattern={{major}}.{{minor}}${{ inputs.tag_suffix }},value=${{ env.VERSION }}
-            type=semver,pattern={{major}}${{ inputs.tag_suffix }},value=${{ env.VERSION }}
+            type=raw,value=${{ env.VERSION }}
+            type=semver,pattern={{version}},value=${{ env.VERSION }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ env.VERSION }}
+            type=semver,pattern={{major}},value=${{ env.VERSION }}
           labels: |
             org.opencontainers.image.title=${{ inputs.image_title }}
             org.opencontainers.image.description=${{ inputs.image_description }}
             org.opencontainers.image.url=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.version=${{ env.VERSION }}${{ inputs.tag_suffix }}
+            org.opencontainers.image.version=${{ env.VERSION }}
             org.opencontainers.image.licenses=MIT
             org.opencontainers.image.vendor=${{ github.repository_owner }}
 
@@ -198,7 +184,7 @@ jobs:
 
       - name: Verify built image
         run: |
-          IMAGE="ghcr.io/${{ env.REPO_OWNER }}/${{ env.REPO_NAME }}:${{ env.VERSION }}${{ inputs.tag_suffix }}"
+          IMAGE="ghcr.io/${{ env.REPO_OWNER }}/${{ env.REPO_NAME }}:${{ env.VERSION }}"
           for PLATFORM in linux/amd64 linux/arm64; do
             echo "== ${PLATFORM} =="
             docker pull -q --platform "${PLATFORM}" "${IMAGE}"
@@ -237,11 +223,10 @@ jobs:
         uses: actions/github-script@v8
         with:
           script: |
-            const suffix = '${{ inputs.tag_suffix }}' || 'standard';
             await github.rest.issues.create({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              title: `Build failed: Caddy v${{ env.VERSION }} (${suffix})`,
-              body: `The automated build failed.\n\n- **Version:** ${{ env.VERSION }}\n- **Variant:** ${suffix}\n- **Reason:** ${{ inputs.build_reason || 'manual' }}\n- **Run:** ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+              title: `Build failed: Caddy v${{ env.VERSION }}`,
+              body: `The automated build failed.\n\n- **Version:** ${{ env.VERSION }}\n- **Reason:** ${{ inputs.build_reason || 'manual' }}\n- **Run:** ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
               labels: ['build-failure']
             });

@@ -11,7 +11,7 @@
 example.com {
 
     # Set this path to your site's directory.
-    root * /usr/share/caddy
+    root * /srv
 
     # Enable the static file server.
     file_server
@@ -30,7 +30,7 @@ example.com {
 }
 
 another-example.com {
-    root * /usr/share/caddy
+    root * /srv
     file_server
     encode gzip
 

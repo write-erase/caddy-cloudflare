@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       build_version:
-        description: 'Caddy version to build (without v prefix, e.g., 2.8.0)'
+        description: 'Caddy version to build (without v prefix, e.g., 2.11.9). Empty = latest release.'
         required: false
 
 permissions:
@@ -21,7 +21,7 @@ jobs:
       caddy_version: ${{ github.event.inputs.build_version || github.event.client_payload.caddy_version }}
       dockerfile: Dockerfile
       image_title: Caddy Cloudflare
-      image_description: Caddy with Cloudflare DNS module
+      image_description: Caddy with Cloudflare DNS, Cloudflare IP, combine IP ranges and rate limit modules
       flavor_latest: "auto"
       create_release: ${{ github.event.client_payload.build_reason != 'base_image_refresh' }}
       build_reason: ${{ github.event.client_payload.build_reason || 'manual' }}

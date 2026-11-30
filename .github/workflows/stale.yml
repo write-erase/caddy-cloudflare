@@ -30,5 +30,3 @@ jobs:
         days-before-close: 7
         exempt-issue-labels: "pinned,backlog"
         exempt-pr-labels: "do-not-close"
-        
-

@@ -39,12 +39,12 @@ def main():
     log.info(f"GHCR image: {GHCR_IMAGE or '(not set)'}")
     log.info(f"Docker Hub image: {CUSTOM_IMAGE or '(not set)'}")
 
-    # Step 1: Get latest Caddy release
+    # Get latest Caddy release
     latest_gh_tag = get_latest_caddy_release()
     docker_tag = latest_gh_tag.lstrip("v")
     log.set_summary("Caddy Release", latest_gh_tag)
 
-    # Step 2: Check official Caddy image on Docker Hub
+    # Step 1: Check official Caddy image on Docker Hub
     log.info(f"\nStep 1: Checking official image '{OFFICIAL_CADDY_IMAGE}:{docker_tag}'...")
     official_image_ready = _check_official_image(docker_tag)
 
@@ -55,11 +55,11 @@ def main():
         log.print_summary()
         sys.exit(0)
 
-    # Step 3: Check custom image on GHCR + Docker Hub
+    # Step 2: Check custom image on GHCR + Docker Hub
     log.info(f"\nStep 2: Checking custom image status...")
     custom_image_complete = _check_custom_image(docker_tag)
 
-    # Step 4: Check module updates
+    # Step 3: Check module updates
     log.info(f"\nStep 3: Checking module updates...")
     modules_changed, changed_modules, updated_module_state, state_changed = check_module_updates()
     if state_changed:
@@ -70,7 +70,7 @@ def main():
     else:
         log.set_summary("Module Changes", "None")
 
-    # Step 5: Final decision
+    # Final decision
     needs_build = False
     build_reason = "none"
 
