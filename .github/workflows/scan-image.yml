@@ -24,6 +24,16 @@ permissions:
 jobs:
   scan:
     if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Trivy reads the image layers without running them, so an x86
+          # runner can scan the arm64 image too.
+          - platform: linux/amd64
+            category: trivy-image
+          - platform: linux/arm64
+            category: trivy-image-arm64
     runs-on: ubuntu-26.04
 
     steps:
@@ -41,7 +51,7 @@ jobs:
         run: |
           IMAGE="ghcr.io/$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]'):latest"
           echo "IMAGE=${IMAGE}" >> $GITHUB_ENV
-          docker pull "${IMAGE}"
+          docker pull --platform ${{ matrix.platform }} "${IMAGE}"
 
       - name: Scan (table in log)
         run: |
@@ -51,6 +61,7 @@ jobs:
             -v "${HOME}/.cache/trivy:/root/.cache/trivy" \
             -v "${PWD}:/work" -w /work \
             aquasec/trivy:latest image --scanners vuln \
+            --platform ${{ matrix.platform }} \
             --ignorefile .trivyignore "${IMAGE}"
 
       - name: Scan (SARIF for Security tab)
@@ -60,6 +71,7 @@ jobs:
             -v "${HOME}/.cache/trivy:/root/.cache/trivy" \
             -v "${PWD}:/work" -w /work \
             aquasec/trivy:latest image --scanners vuln --skip-db-update \
+            --platform ${{ matrix.platform }} \
             --ignorefile .trivyignore \
             --format sarif --output trivy.sarif "${IMAGE}"
 
@@ -67,4 +79,4 @@ jobs:
         uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: trivy.sarif
-          category: trivy-image
+          category: ${{ matrix.category }}

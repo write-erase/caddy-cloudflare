@@ -66,6 +66,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
 
+      - name: Set up QEMU
+        # Only the small final stage (apk upgrade) runs emulated for arm64;
+        # Caddy itself is cross-compiled natively.
+        uses: docker/setup-qemu-action@v4
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
 
@@ -187,7 +192,7 @@ jobs:
             CADDY_VERSION=${{ env.VERSION }}
             GO_REPLACES=${{ env.GO_REPLACES }}
             GO_TOOLCHAIN=${{ env.GO_TOOLCHAIN }}
-          platforms: linux/amd64
+          platforms: linux/amd64,linux/arm64
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
 
@@ -196,12 +201,22 @@ jobs:
           IMAGE="ghcr.io/${{ env.REPO_OWNER }}/${{ env.REPO_NAME }}:${{ env.VERSION }}${{ inputs.tag_suffix }}"
           echo "Pulling ${IMAGE}..."
           docker pull "${IMAGE}"
-          echo "Checking caddy version..."
-          docker run --rm "${IMAGE}" caddy version
-          echo "Checking cloudflare module is loaded..."
-          docker run --rm "${IMAGE}" caddy list-modules | grep -q "dns.providers.cloudflare"
-          echo "Checking rate_limit module is loaded..."
-          docker run --rm "${IMAGE}" caddy list-modules | grep -q "http.handlers.rate_limit"
+          for PLATFORM in linux/amd64 linux/arm64; do
+            echo "== ${PLATFORM} =="
+            docker pull -q --platform "${PLATFORM}" "${IMAGE}"
+            ARCH=$(docker run --rm --platform "${PLATFORM}" --entrypoint uname "${IMAGE}" -m)
+            echo "Architecture: ${ARCH}"
+            case "${PLATFORM}:${ARCH}" in
+              linux/amd64:x86_64|linux/arm64:aarch64) ;;
+              *) echo "::error::${PLATFORM} image reports architecture ${ARCH}"; exit 1 ;;
+            esac
+            echo "Checking caddy version..."
+            docker run --rm --platform "${PLATFORM}" "${IMAGE}" caddy version
+            echo "Checking cloudflare module is loaded..."
+            docker run --rm --platform "${PLATFORM}" "${IMAGE}" caddy list-modules | grep -q "dns.providers.cloudflare"
+            echo "Checking rate_limit module is loaded..."
+            docker run --rm --platform "${PLATFORM}" "${IMAGE}" caddy list-modules | grep -q "http.handlers.rate_limit"
+          done
           echo "Build verification passed."
 
       - name: Create GitHub Release

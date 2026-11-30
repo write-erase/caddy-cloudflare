@@ -3,7 +3,7 @@
 
 Deploy a hassle-free Caddy server with built-in support for Cloudflare DNS-01 ACME challenges. Streamline your SSL certificate management and ensure your server stays secure without manual updates, making it an effortless and reliable solution.
 
-This is a fork of [CaddyBuilds/caddy-cloudflare](https://github.com/CaddyBuilds/caddy-cloudflare) that picks up security fixes sooner: it builds with the newest Go toolchain and the latest releases of security-sensitive Go modules, and rebuilds whenever Alpine packages have updates. It builds for `linux/amd64` only, with no slim variant.
+This is a fork of [CaddyBuilds/caddy-cloudflare](https://github.com/CaddyBuilds/caddy-cloudflare) that picks up security fixes sooner: it builds with the newest Go toolchain and the latest releases of security-sensitive Go modules, and rebuilds whenever Alpine packages have updates. It builds for `linux/amd64` and `linux/arm64`, with no slim variant.
 
 ## Table of Contents
 
@@ -37,7 +37,7 @@ This is a fork of [CaddyBuilds/caddy-cloudflare](https://github.com/CaddyBuilds/
 - **Rate Limiting**: Includes the [caddy-ratelimit](https://github.com/mholt/caddy-ratelimit) module. It does nothing until you add a `rate_limit` block (and `order rate_limit before basic_auth` in global options) to your Caddyfile. Key it on `{client_ip}` with `trusted_proxies cloudflare` set so limits apply per real visitor, not per Cloudflare IP. See the [sample](#sample-caddyfile-with-rate-limiting).
 - **Security Patching**: Builds with the newest stable Go toolchain and forces the latest releases of security-sensitive Go modules (OpenTelemetry, go-jose, `golang.org/x/net`, `golang.org/x/crypto`, chi, klauspost/compress), so fixes land without waiting for Caddy to bump them. A daily check rebuilds the image whenever Alpine packages have updates, with a forced rebuild every Monday as a backstop.
 - **Image Scanning**: The published image is scanned with [Trivy](https://trivy.dev) daily and after every build, with results in the repository's Security tab. See [Automation and Security](#automation-and-security).
-- **Platform**: Builds `linux/amd64` (x86_64) images only, which keeps builds fast.
+- **Multi-Platform**: Builds `linux/amd64` (x86_64) and `linux/arm64` (ARM 64-bit) images. Caddy is cross-compiled natively for both, which keeps builds fast.
 - **Manual Trigger**: Allows manual triggering of the build process.
 - **Open Source**: Contributions are welcome under the MIT License.
 
@@ -352,9 +352,12 @@ The [caddy-cloudflare](https://github.com/write-erase/caddy-cloudflare/pkgs/cont
 
 ## Platform Support
 
-This fork builds for a single platform:
+This fork builds for two platforms:
 
 - **linux/amd64**: Standard x86_64 architecture, commonly used in desktop and server environments.
+- **linux/arm64**: ARM 64-bit, for Raspberry Pi 4 and later (64-bit OS), ARM cloud servers such as AWS Graviton, and Docker on Apple Silicon Macs.
+
+Docker pulls the right one automatically. For other platforms (such as `linux/arm/v7`), use the upstream [CaddyBuilds/caddy-cloudflare](https://github.com/CaddyBuilds/caddy-cloudflare) image.
 
 ## Automation and Security
 
@@ -364,8 +367,8 @@ These GitHub Actions workflows keep the image current:
 | --- | --- | --- |
 | Check Caddy Releases and Trigger Build | Daily | Builds when a new Caddy release is out (and the official `caddy` image for it is published) or when the version Go resolves for a bundled plugin module (its latest release, or latest commit if it has no releases) changes. Versions are tracked in `module-versions.json`. These builds also create a GitHub Release for the version. |
 | Base Image Refresh | Daily, forced on Mondays | Checks the published image for Alpine package updates and rebuilds only if there are any. Mondays rebuild regardless, to pick up changes to the official Caddy base image. Run it manually and tick **force** to rebuild on demand. |
-| Build and Push Standard Docker Image | When triggered by the workflows above, or manually | Builds with the latest Go toolchain and security-sensitive Go modules, pushes to GHCR (and Docker Hub if configured), then pulls the image and checks that the Cloudflare and rate-limit modules are loaded. A failed build opens an issue labeled `build-failure`. |
-| Scan Image | Daily and after each build | Scans `latest` with Trivy and uploads results to **Security > Code scanning**. |
+| Build and Push Standard Docker Image | When triggered by the workflows above, or manually | Builds with the latest Go toolchain and security-sensitive Go modules, pushes to GHCR (and Docker Hub if configured), then pulls the image for each platform and checks its architecture and that the Cloudflare and rate-limit modules are loaded. A failed build opens an issue labeled `build-failure`. |
+| Scan Image | Daily and after each build | Scans `latest` for each platform with Trivy and uploads results to **Security > Code scanning**. |
 
 Findings that have been reviewed and accepted are listed, with reasons, in [`.trivyignore`](.trivyignore).
 

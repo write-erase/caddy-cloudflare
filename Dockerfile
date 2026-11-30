@@ -5,16 +5,19 @@ ARG CADDY_VERSION=2
 # Left empty here so local builds never pin stale (older) versions.
 ARG GO_REPLACES=""
 ARG GO_TOOLCHAIN=local
-FROM caddy:${CADDY_VERSION}-builder AS builder
+# The build stage runs natively on the build host and cross-compiles for the target
+# platform, so the slow compile step needs no emulation.
+FROM --platform=$BUILDPLATFORM caddy:${CADDY_VERSION}-builder AS builder
 ARG GO_REPLACES
 ARG GO_TOOLCHAIN
+ARG TARGETOS TARGETARCH
 
 # Build Caddy with the Cloudflare DNS module.
 # Selected Go modules are forced to their newest releases (flags supplied by the
 # workflow via GO_REPLACES) so security fixes arrive before Caddy bumps them.
 # GO_TOOLCHAIN (e.g. go1.27.4) makes Go fetch a newer toolchain than the builder
 # image ships, so stdlib fixes land too. "local" = use the image's Go.
-RUN GOTOOLCHAIN=${GO_TOOLCHAIN} xcaddy build \
+RUN GOOS=$TARGETOS GOARCH=$TARGETARCH CGO_ENABLED=0 GOTOOLCHAIN=${GO_TOOLCHAIN} xcaddy build \
     --with github.com/caddy-dns/cloudflare \
     --with github.com/WeidiDeng/caddy-cloudflare-ip \
     --with github.com/fvbommel/caddy-combine-ip-ranges \

@@ -19,6 +19,7 @@ GHCR_IMAGE = os.environ.get("GHCR_IMAGE", "") or _github_repository
 # Platforms required in both official and custom images
 REQUIRED_PLATFORMS = {
     "linux/amd64",
+    "linux/arm64",
 }
 
 # Modules built into the Docker image — must match Dockerfile
