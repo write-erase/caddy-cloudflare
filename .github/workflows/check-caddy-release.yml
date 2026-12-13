@@ -1,5 +1,13 @@
 name: Check Caddy Releases and Trigger Build
 
+# Daily check that rebuilds the image when anything that goes into it changes:
+#   - a new Caddy release (once the official image is published for our platforms)
+#   - a missing image or platform for the current version
+#   - a new version of a bundled plugin module
+#   - a new Go release, or a new release of a module in security-modules.txt
+#   - the official Caddy image being republished after our last build
+# Versions are tracked in module-versions.json, committed whenever they change.
+
 on:
   schedule:
     - cron: '7 0 * * *'   # daily, 00:07 UTC (avoids the top of the hour, when GitHub's scheduler is busiest)
@@ -18,17 +26,17 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
-      - name: Set up Python 3.x
-        uses: actions/setup-python@v6
+      - name: Set up Python
+        uses: actions/setup-python@v7
         with:
           python-version: '3.x'
 
       - name: Install Python dependencies
         run: pip install requests
 
-      - name: Check Caddy release status and module updates
+      - name: Check what changed since the last build
         id: check_script
         env:
           DOCKERHUB_REPOSITORY_NAME: ${{ vars.DOCKERHUB_REPOSITORY_NAME || secrets.DOCKERHUB_REPOSITORY_NAME }}
@@ -36,24 +44,28 @@ jobs:
         run: python -m check_caddy_status
         working-directory: scripts
 
-      - name: Commit updated module versions
+      - name: Commit updated version tracking
         if: steps.check_script.outputs.MODULE_UPDATE == 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add module-versions.json
-          git diff --staged --quiet || git commit -m "chore: update module version tracking [skip ci]"
+          git diff --staged --quiet || git commit -m "chore: update version tracking [skip ci]"
           git push
 
       - name: Trigger Build Workflow if Needed
         if: steps.check_script.outputs.NEEDS_BUILD == 'true'
-        uses: actions/github-script@v8
+        uses: actions/github-script@v9
+        # Passed via env, not inserted into the script, so version strings can't change the code
+        env:
+          VERSION: ${{ steps.check_script.outputs.LATEST_VERSION }}
+          REASON: ${{ steps.check_script.outputs.BUILD_REASON }}
+          DETAILS: ${{ steps.check_script.outputs.BUILD_DETAILS }}
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
-            const version = '${{ steps.check_script.outputs.LATEST_VERSION }}';
-            const reason = '${{ steps.check_script.outputs.BUILD_REASON }}';
-            console.log(`Build required for Caddy ${version} (reason: ${reason}). Dispatching...`);
+            const { VERSION: version, REASON: reason, DETAILS: details } = process.env;
+            console.log(`Build required for Caddy ${version} (reason: ${reason}${details ? `: ${details}` : ''}). Dispatching...`);
             try {
               await github.rest.repos.createDispatchEvent({
                 owner: context.repo.owner,
@@ -61,7 +73,8 @@ jobs:
                 event_type: 'caddy-release',
                 client_payload: {
                   caddy_version: version,
-                  build_reason: reason
+                  build_reason: reason,
+                  build_details: details
                 }
               });
               console.log(`Successfully dispatched event for ${version}.`);

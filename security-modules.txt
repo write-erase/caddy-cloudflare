@@ -1,0 +1,18 @@
+# Security-sensitive Go modules inside the Caddy binary.
+#
+# Every build forces each of these to its newest release, so security fixes land
+# without waiting for Caddy to bump them. The daily release check also rebuilds
+# the image when any of them publishes a new release.
+#
+# One module path per line. Lines starting with # are ignored.
+golang.org/x/net
+golang.org/x/crypto
+github.com/go-chi/chi/v5
+github.com/go-jose/go-jose/v4
+github.com/go-jose/go-jose/v3
+go.opentelemetry.io/otel
+go.opentelemetry.io/otel/sdk
+go.opentelemetry.io/otel/sdk/log
+go.opentelemetry.io/otel/trace
+go.opentelemetry.io/otel/metric
+github.com/klauspost/compress

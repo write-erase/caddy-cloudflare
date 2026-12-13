@@ -30,8 +30,18 @@ MODULES = [
     {"module": "github.com/mholt/caddy-ratelimit", "repo": "mholt/caddy-ratelimit"},
 ]
 
-# Path to module version tracking file (repo root)
-MODULE_VERSIONS_FILE = Path(__file__).resolve().parent.parent.parent / "module-versions.json"
+_REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+
+# Version tracking file (repo root): plugin modules, security modules and Go
+MODULE_VERSIONS_FILE = _REPO_ROOT / "module-versions.json"
+
+# Security-sensitive Go modules forced to their newest release in every build.
+# The build workflow reads the same file, so this is the only list.
+SECURITY_MODULES_FILE = _REPO_ROOT / "security-modules.txt"
+
+# Go module proxy and Go release list (the build uses the same sources)
+GO_PROXY = "https://proxy.golang.org"
+GO_RELEASES_URL = "https://go.dev/dl/?mode=json"
 
 # HTTP retry settings
 MAX_RETRIES = 3

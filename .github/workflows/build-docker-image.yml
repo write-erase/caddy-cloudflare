@@ -31,7 +31,12 @@ on:
         type: boolean
         default: false
       build_reason:
-        description: 'Why this build was triggered (new_caddy_version/module_update/base_image_refresh/manual)'
+        description: 'Why this build was triggered (new_caddy_version/module_update/dependency_update/base_image_update/base_image_refresh/manual)'
+        required: false
+        type: string
+        default: ''
+      build_details:
+        description: 'What changed, e.g. "Go go1.27.4 → go1.27.5". Shown in release notes and image labels.'
         required: false
         type: string
         default: ''
@@ -54,7 +59,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Set up QEMU
         # Only the small final stage (apk upgrade) runs emulated for arm64;
@@ -111,9 +116,13 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
+      # Labels show up in `docker inspect`. GHCR reads a multi-platform image's
+      # description from the index annotations, so title and description go in both.
       - name: Docker Metadata
         id: meta
         uses: docker/metadata-action@v6
+        env:
+          DOCKER_METADATA_ANNOTATIONS_LEVELS: manifest,index
         with:
           images: |
             ghcr.io/${{ env.REPO_OWNER }}/${{ env.REPO_NAME }}
@@ -133,15 +142,16 @@ jobs:
             org.opencontainers.image.version=${{ env.VERSION }}
             org.opencontainers.image.licenses=MIT
             org.opencontainers.image.vendor=${{ github.repository_owner }}
+            caddy-build.reason=${{ inputs.build_reason || 'manual' }}
+            caddy-build.details=${{ inputs.build_details }}
+          annotations: |
+            org.opencontainers.image.title=${{ inputs.image_title }}
+            org.opencontainers.image.description=${{ inputs.image_description }}
 
       - name: Look up latest versions of security-sensitive Go modules
         run: |
-          # Add module paths here to keep them at their newest release.
-          MODULES="golang.org/x/net golang.org/x/crypto github.com/go-chi/chi/v5 \
-            github.com/go-jose/go-jose/v4 github.com/go-jose/go-jose/v3 \
-            go.opentelemetry.io/otel go.opentelemetry.io/otel/sdk \
-            go.opentelemetry.io/otel/sdk/log go.opentelemetry.io/otel/trace \
-            go.opentelemetry.io/otel/metric github.com/klauspost/compress"
+          # The list lives in security-modules.txt, which the daily release check also reads.
+          MODULES=$(grep -Ev '^[[:space:]]*(#|$)' security-modules.txt)
           FLAGS=""
           for m in $MODULES; do
             v=$(curl -fsSL "https://proxy.golang.org/${m}/@latest" | jq -r .Version || true)
@@ -181,6 +191,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          annotations: ${{ steps.meta.outputs.annotations }}
 
       - name: Verify built image
         run: |
@@ -203,24 +214,31 @@ jobs:
           done
           echo "Build verification passed."
 
-      - name: Create GitHub Release
+      # New version: create its release. Rebuild of an existing version: add a dated
+      # line under "Rebuilds", so a changed image digest can be traced to its cause.
+      - name: Create or update GitHub Release
         if: ${{ inputs.create_release }}
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: ${{ env.VERSION }}
-          name: "Caddy v${{ env.VERSION }}"
-          body: |
-            Caddy v${{ env.VERSION }} with the Cloudflare DNS, Cloudflare IP, combine IP ranges and rate limit modules, for `linux/amd64` and `linux/arm64`.
-
-            Last build reason: `${{ inputs.build_reason || 'manual' }}`. This release is updated in place when the image is rebuilt for a plugin update.
-
-            See the [Caddy v${{ env.VERSION }} release notes](https://github.com/caddyserver/caddy/releases/tag/v${{ env.VERSION }}).
-          draft: false
-          prerelease: false
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REASON: ${{ inputs.build_reason || 'manual' }}
+          DETAILS: ${{ inputs.build_details }}
+        run: |
+          intro=$(printf 'Caddy v%s with the Cloudflare DNS, Cloudflare IP, combine IP ranges and rate limit modules, for `linux/amd64` and `linux/arm64`.\n\nSee the [Caddy v%s release notes](https://github.com/caddyserver/caddy/releases/tag/v%s).' "$VERSION" "$VERSION" "$VERSION")
+          if ! body=$(gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" --json body --jq .body 2>/dev/null); then
+            gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --title "Caddy v${VERSION}" --notes "$intro"
+            exit 0
+          fi
+          # Older releases have no Rebuilds section: start one under the current intro.
+          case "$body" in
+            *"## Rebuilds"*) ;;
+            *) body="$(printf '%s\n\n## Rebuilds\n' "$intro")" ;;
+          esac
+          line="- $(date -u +%Y-%m-%d): ${REASON//_/ }${DETAILS:+ — $DETAILS}"
+          printf '%s\n%s\n' "$body" "$line" | gh release edit "$VERSION" --repo "$GITHUB_REPOSITORY" --notes-file -
 
       - name: Notify on failure
         if: failure()
-        uses: actions/github-script@v8
+        uses: actions/github-script@v9
         with:
           script: |
             await github.rest.issues.create({

@@ -8,6 +8,9 @@ on:
       build_version:
         description: 'Caddy version to build (without v prefix, e.g., 2.11.9). Empty = latest release.'
         required: false
+      note:
+        description: 'Optional note on why you are rebuilding. Shown in the release notes and image labels.'
+        required: false
 
 permissions:
   contents: write
@@ -23,8 +26,9 @@ jobs:
       image_title: Caddy Cloudflare
       image_description: Caddy with Cloudflare DNS, Cloudflare IP, combine IP ranges and rate limit modules
       flavor_latest: "auto"
-      create_release: ${{ github.event.client_payload.build_reason != 'base_image_refresh' }}
+      create_release: true
       build_reason: ${{ github.event.client_payload.build_reason || 'manual' }}
+      build_details: ${{ github.event.client_payload.build_details || github.event.inputs.note || '' }}
     secrets:
       DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
       DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}

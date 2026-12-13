@@ -1,4 +1,4 @@
-"""Entrypoint for the Caddy release and module update checker.
+"""Entrypoint for the Caddy release and rebuild checker.
 
 Usage:
     python -m check_caddy_status
@@ -15,7 +15,8 @@ from .ghcr import check_ghcr_tag
 from .github_api import get_latest_caddy_release
 from .http_client import TagCheckResult
 from .logger import log, set_action_output
-from .modules import check_module_updates, save_module_versions
+from .base_image import check_base_image_update
+from .modules import check_version_updates, save_module_versions
 
 
 def main():
@@ -51,7 +52,7 @@ def main():
     if not official_image_ready:
         log.info("Result: Official image is not ready. No build triggered.")
         log.set_summary("Build Decision", "No — official image not ready")
-        _set_outputs(needs_build=False, version=latest_gh_tag, reason="none", module_update=False, dry_run=dry_run)
+        _set_outputs(needs_build=False, version=latest_gh_tag, reason="none", details="", module_update=False, dry_run=dry_run)
         log.print_summary()
         sys.exit(0)
 
@@ -59,30 +60,41 @@ def main():
     log.info(f"\nStep 2: Checking custom image status...")
     custom_image_complete = _check_custom_image(docker_tag)
 
-    # Step 3: Check module updates
-    log.info(f"\nStep 3: Checking module updates...")
-    modules_changed, changed_modules, updated_module_state, state_changed = check_module_updates()
-    if state_changed:
-        save_module_versions(updated_module_state, dry_run)
+    # Step 3: Check plugin, Go and security module versions
+    log.info(f"\nStep 3: Checking plugin, Go and security module versions...")
+    versions = check_version_updates()
+    if versions["state_changed"]:
+        save_module_versions(versions["state"], dry_run)
+    log.set_summary("Plugin Changes", "; ".join(versions["plugin_details"]) or "None")
+    log.set_summary("Go/Security Changes", "; ".join(versions["dependency_details"]) or "None")
 
-    if modules_changed:
-        log.set_summary("Module Changes", ", ".join(m.split("/")[-1] for m in changed_modules))
-    else:
-        log.set_summary("Module Changes", "None")
+    # Step 4: Check if the official image was republished. Only worth the requests
+    # when nothing above already forces a build.
+    base_detail = None
+    if custom_image_complete and not (versions["first_run"] or versions["plugin_details"] or versions["dependency_details"]):
+        log.info(f"\nStep 4: Checking whether the official image was republished...")
+        base_detail = check_base_image_update(docker_tag)
 
-    # Final decision
-    needs_build = False
-    build_reason = "none"
-
+    # Final decision, most significant reason first. Details list everything that changed.
+    needs_build = True
+    build_details = "; ".join(versions["plugin_details"] + versions["dependency_details"])
     if not custom_image_complete:
-        needs_build = True
         build_reason = "new_caddy_version"
-    elif modules_changed:
-        needs_build = True
+    elif versions["first_run"] or versions["plugin_details"]:
         build_reason = "module_update"
+    elif versions["dependency_details"]:
+        build_reason = "dependency_update"
+    elif base_detail:
+        build_reason = "base_image_update"
+        build_details = base_detail
+    else:
+        needs_build = False
+        build_reason = "none"
+        build_details = ""
 
     log.set_summary("Build Decision", f"{'Yes' if needs_build else 'No'} (reason: {build_reason})")
-    _set_outputs(needs_build=needs_build, version=latest_gh_tag, reason=build_reason, module_update=state_changed, dry_run=dry_run)
+    _set_outputs(needs_build=needs_build, version=latest_gh_tag, reason=build_reason,
+                 details=build_details, module_update=versions["state_changed"], dry_run=dry_run)
     log.print_summary()
 
     end_time = datetime.now(timezone.utc)
@@ -172,10 +184,11 @@ def _check_custom_image(docker_tag):
     return custom_complete
 
 
-def _set_outputs(needs_build, version, reason, module_update, dry_run):
+def _set_outputs(needs_build, version, reason, details, module_update, dry_run):
     set_action_output("NEEDS_BUILD", "true" if needs_build else "false", dry_run)
     set_action_output("LATEST_VERSION", version, dry_run)
     set_action_output("BUILD_REASON", reason, dry_run)
+    set_action_output("BUILD_DETAILS", details, dry_run)
     set_action_output("MODULE_UPDATE", "true" if module_update else "false", dry_run)
 
 

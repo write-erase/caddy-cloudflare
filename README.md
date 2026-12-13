@@ -3,7 +3,7 @@
 
 Deploy a hassle-free Caddy server with built-in support for Cloudflare DNS-01 ACME challenges. Streamline your SSL certificate management and ensure your server stays secure without manual updates, making it an effortless and reliable solution.
 
-This is a fork of [CaddyBuilds/caddy-cloudflare](https://github.com/CaddyBuilds/caddy-cloudflare) that picks up security fixes sooner: it builds with the newest Go toolchain and the latest releases of security-sensitive Go modules, and rebuilds whenever Alpine packages have updates. It builds for `linux/amd64` and `linux/arm64`, with no slim variant.
+This is a fork of [CaddyBuilds/caddy-cloudflare](https://github.com/CaddyBuilds/caddy-cloudflare) that picks up security fixes sooner: it builds with the newest Go toolchain and the latest releases of security-sensitive Go modules, and rebuilds automatically when Go, those modules or Alpine packages release fixes. It builds for `linux/amd64` and `linux/arm64`, with no slim variant.
 
 ## Table of Contents
 
@@ -15,12 +15,15 @@ This is a fork of [CaddyBuilds/caddy-cloudflare](https://github.com/CaddyBuilds/
   - [Global Configuration](#global-configuration-use-dns-challenge-for-all-sites)
   - [Per-site Configuration](#per-site-configuration)
   - [Cloudflare IP Trust](#sample-caddyfile-with-cloudflare-ip-trust)
+  - [Cloudflare-Only Access](#sample-caddyfile-for-cloudflare-only-access)
   - [Rate Limiting](#sample-caddyfile-with-rate-limiting)
 - [Configuration](#configuration)
   - [Creating a Cloudflare API Token](#creating-a-cloudflare-api-token)
   - [ACME DNS Challenge Configuration](#acme-dns-challenge-configuration)
   - [Troubleshooting](#troubleshooting)
+  - [Verifying Modules](#verifying-modules)
 - [Tags](#tags)
+  - [Why Did a Digest Change?](#why-did-a-digest-change)
 - [Platform Support](#platform-support)
 - [Automation and Security](#automation-and-security)
 - [Building Your Own Docker Image](#building-your-own-docker-image)
@@ -29,13 +32,14 @@ This is a fork of [CaddyBuilds/caddy-cloudflare](https://github.com/CaddyBuilds/
 
 ## Features
 
-- **Automated Builds**: Checks daily for new Caddy releases and for new versions of the bundled plugin modules, and builds a new image when either changes.
+- **Automated Builds**: Checks daily for new Caddy releases, new versions of the bundled plugin modules, new Go releases, new releases of security-sensitive Go modules, and a republished official Caddy image, and builds a new image when any of them changes.
 - **Continuous Integration**: Utilizes GitHub Actions for seamless CI/CD.
 - **Cloudflare DNS Integration**: Integrates Cloudflare DNS for automatic SSL certificate management.
 - **Cloudflare Proxy IP Trust**: Includes the [caddy-cloudflare-ip](https://github.com/WeidiDeng/caddy-cloudflare-ip) module to automatically trust Cloudflare’s proxy IP ranges, ensuring correct client IP addresses are passed through and logged.
 - **Combined Trusted Proxy Ranges**: Includes the [caddy-combine-ip-ranges](https://github.com/fvbommel/caddy-combine-ip-ranges) module, so you can trust Cloudflare's ranges together with your own (for example a local load balancer or private network).
+- **Cloudflare-Only Access**: Refuse requests that bypass Cloudflare and hit your server directly, with no IP list to maintain. See the [sample](#sample-caddyfile-for-cloudflare-only-access).
 - **Rate Limiting**: Includes the [caddy-ratelimit](https://github.com/mholt/caddy-ratelimit) module. It does nothing until you add a `rate_limit` block to your Caddyfile. Key it on `{client_ip}` with `trusted_proxies cloudflare` set so limits apply per real visitor, not per Cloudflare IP. See the [sample](#sample-caddyfile-with-rate-limiting).
-- **Security Patching**: Builds with the newest stable Go toolchain and forces the latest releases of security-sensitive Go modules (OpenTelemetry, go-jose, `golang.org/x/net`, `golang.org/x/crypto`, chi, klauspost/compress), so fixes land without waiting for Caddy to bump them. A daily check rebuilds the image whenever Alpine packages have updates, with a forced rebuild every Monday as a backstop.
+- **Security Patching**: Builds with the newest stable Go toolchain and forces the latest releases of security-sensitive Go modules (OpenTelemetry, go-jose, `golang.org/x/net`, `golang.org/x/crypto`, chi, klauspost/compress), so fixes land without waiting for Caddy to bump them. The image is rebuilt the day a new Go or module release comes out, and whenever Alpine packages have updates. The module list is in [`security-modules.txt`](security-modules.txt).
 - **Image Scanning**: The published image is scanned with [Trivy](https://trivy.dev) for both platforms daily and after every build, with results in the repository's Security tab. See [Automation and Security](#automation-and-security).
 - **Multi-Platform**: Builds `linux/amd64` (x86_64) and `linux/arm64` (ARM 64-bit) images. Caddy is cross-compiled natively for both, which keeps builds fast.
 - **Manual Trigger**: Allows manual triggering of the build process.
@@ -243,6 +247,39 @@ To trust Cloudflare *and* your own proxies (for example a load balancer on a pri
 }
 ```
 
+### Sample Caddyfile for Cloudflare-Only Access
+
+To refuse requests that reach your server directly instead of through Cloudflare's proxy:
+
+```
+{
+    acme_dns cloudflare {env.CLOUDFLARE_API_TOKEN}
+
+    servers {
+        trusted_proxies cloudflare
+        client_ip_headers Cf-Connecting-Ip
+    }
+}
+
+example.com {
+    @direct vars {vars.client_ip} {remote_host}
+    abort @direct
+
+    reverse_proxy localhost:8080
+}
+```
+
+How it works:
+- With `trusted_proxies cloudflare`, Caddy only takes the visitor's IP from `Cf-Connecting-Ip` when the connection comes from one of Cloudflare's IP ranges, which the bundled `caddy-cloudflare-ip` module keeps up to date. For any other connection, the client IP stays the same as the connecting IP, and the `@direct` matcher catches exactly that.
+- `abort` closes the connection without a response. Use `respond @direct 403` instead if you'd rather return an error.
+- Certificates keep renewing, because the DNS challenge doesn't need inbound traffic.
+- Add the matcher to every site block you want to protect.
+
+Before you use it:
+- **Not for Cloudflare Tunnel.** Tunneled traffic arrives from your local `cloudflared`, not from Cloudflare's IPs, so every request would be refused.
+- **Local traffic is refused too**, for example health checks or other containers calling Caddy directly. Exclude those addresses in the matcher, or give them a separate site block.
+- **This checks the source IP only.** For stronger protection, also allow ports 80 and 443 only from Cloudflare in your firewall, or use Cloudflare's [Authenticated Origin Pulls](https://developers.cloudflare.com/ssl/origin-configuration/authenticated-origin-pull/).
+
 ### Sample Caddyfile with Rate Limiting
 
 Rate limiting is off until you configure it. This example allows each real visitor 100 requests per minute:
@@ -334,6 +371,16 @@ tls {
 
 [Official troubleshooting guide](https://github.com/caddy-dns/cloudflare?tab=readme-ov-file#troubleshooting)
 
+### Verifying Modules
+
+To check that your image includes all the bundled modules:
+
+```sh
+docker run --rm ghcr.io/write-erase/caddy-cloudflare:latest caddy list-modules | grep -E "cloudflare|combine|rate_limit"
+```
+
+The output should include `dns.providers.cloudflare`, `http.ip_sources.cloudflare`, `http.ip_sources.combine` and `http.handlers.rate_limit`. If a Caddyfile fails with an error like `rate_limit is not a registered directive`, your image is older than the module; pull the current tag.
+
 ## Tags
 
 The [caddy-cloudflare](https://github.com/write-erase/caddy-cloudflare/pkgs/container/caddy-cloudflare) image on GitHub Container Registry provides the following tags:
@@ -355,7 +402,17 @@ The [caddy-cloudflare](https://github.com/write-erase/caddy-cloudflare/pkgs/cont
   >
   > **Note:** `linux/arm64` images are available starting with `2.11.9`. Older version tags are `linux/amd64` only.
 
-  > **Note:** Version tags are rebuilt in place. Base image refreshes, plugin updates and security fixes republish the same tag (e.g. `2.11.9`) with a new image digest, so pull again to get the fixes. To pin an exact build, use the digest (`image: ghcr.io/write-erase/caddy-cloudflare@sha256:...`).
+  > **Note:** Version tags are rebuilt in place, so pull again to get fixes. See [Why Did a Digest Change?](#why-did-a-digest-change)
+
+### Why Did a Digest Change?
+
+A version tag such as `2.11.9` is republished with a new image digest whenever the image is rebuilt without a new Caddy release: for a plugin update, a Go or security module release, Alpine package updates, or a republished official Caddy image. Each rebuild adds a dated line under **Rebuilds** in that version's [GitHub Release](https://github.com/write-erase/caddy-cloudflare/releases), and the image records why it was built:
+
+```sh
+docker inspect --format '{{ index .Config.Labels "caddy-build.reason" }}: {{ index .Config.Labels "caddy-build.details" }}' ghcr.io/write-erase/caddy-cloudflare:latest
+```
+
+To pin an exact build, use its digest (`image: ghcr.io/write-erase/caddy-cloudflare@sha256:...`).
 
 ## Platform Support
 
@@ -372,12 +429,14 @@ These GitHub Actions workflows keep the image current:
 
 | Workflow | Schedule | What it does |
 | --- | --- | --- |
-| Check Caddy Releases and Trigger Build | Daily | Builds when a new Caddy release is out (and the official `caddy` image for it is published) or when the version Go resolves for a bundled plugin module (its latest release, or latest commit if it has no releases) changes. Versions are tracked in `module-versions.json`. These builds also create a GitHub Release for the version. |
-| Base Image Refresh | Daily, forced on Mondays | Checks the published image for Alpine package updates and rebuilds only if there are any. Mondays rebuild regardless, to pick up changes to the official Caddy base image. Run it manually and tick **force** to rebuild on demand. |
-| Build and Push Standard Docker Image | When triggered by the workflows above, or manually | Builds with the latest Go toolchain and security-sensitive Go modules, pushes to GHCR (and Docker Hub if configured), then pulls the image for each platform and checks its architecture and that the Cloudflare and rate-limit modules are loaded. A failed build opens an issue labeled `build-failure`. |
+| Check Caddy Releases and Trigger Build | Daily | Builds when any of these changes: a new Caddy release (once the official `caddy` image for it is published), the version Go resolves for a bundled plugin module (its latest release, or latest commit if it has no releases), the newest Go release, the latest release of a module in [`security-modules.txt`](security-modules.txt), or the official `caddy` image being republished after the last build. Versions are tracked in `module-versions.json`. |
+| Base Image Refresh | Daily | Checks the published image for Alpine package updates and rebuilds only if there are any. Run it manually and tick **force** to rebuild on demand. |
+| Build and Push Standard Docker Image | When triggered by the workflows above, or manually | Builds with the latest Go toolchain and security-sensitive Go modules, pushes to GHCR (and Docker Hub if configured), then pulls the image for each platform and checks its architecture and that the Cloudflare and rate-limit modules are loaded. It creates the version's GitHub Release, or adds a dated line under **Rebuilds** for a rebuild, and labels the image with why it was built. A failed build opens an issue labeled `build-failure`. You can add a note when running it manually. |
 | Scan Image | Daily and after each build | Scans `latest` for each platform with Trivy and uploads results to **Security > Code scanning**. |
 
-Findings that have been reviewed and accepted are listed, with reasons, in [`.trivyignore`](.trivyignore).
+Findings that have been reviewed and accepted are listed, with reasons, in [`.trivyignore`](.trivyignore). See [`SECURITY.md`](SECURITY.md) for how fixes reach the image and how to report a vulnerability.
+
+[Dependabot](.github/dependabot.yml) opens a weekly pull request to update the GitHub Actions these workflows use.
 
 > **Note:** GitHub turns off scheduled workflows in a public repository after 60 days with no repository activity. If that happens, re-enable them from the `Actions` tab.
 
@@ -399,6 +458,7 @@ If you prefer to build your own Docker image, follow these steps.
 2. **Enable GitHub Actions**:
    - Go to the `Actions` tab and, if prompted, click "I understand my workflows, go ahead and enable them".
    - Scheduled workflows are disabled in new forks. Open each scheduled workflow (Check Caddy Releases and Trigger Build, Base Image Refresh, Scan Image) and enable it if GitHub shows it as disabled.
+   - Dependabot version updates are also off in forks. To get the weekly Actions updates, turn them on under `Settings` > `Advanced Security` > **Dependabot version updates**.
 
 3. **Run the first build**:
    - In the `Actions` tab, select the `Build and Push Standard Docker Image` workflow.
