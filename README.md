@@ -1,12 +1,19 @@
-# Caddy Cloudflare
-> A fully integrated Caddy Docker image featuring Cloudflare DNS-01 ACME validation
+<h1 align="center">Caddy Cloudflare</h1>
 
-Deploy a hassle-free Caddy server with built-in support for Cloudflare DNS-01 ACME challenges. Streamline your SSL certificate management and ensure your server stays secure without manual updates, making it an effortless and reliable solution.
+<p align="center">
+  <a href="https://github.com/write-erase/caddy-cloudflare/actions/workflows/build-docker-image-standard.yml"><img src="https://github.com/write-erase/caddy-cloudflare/actions/workflows/build-docker-image-standard.yml/badge.svg" alt="Build"></a>
+  <a href="https://github.com/write-erase/caddy-cloudflare/actions/workflows/scan-image.yml"><img src="https://github.com/write-erase/caddy-cloudflare/actions/workflows/scan-image.yml/badge.svg" alt="Scan"></a>
+  <a href="https://github.com/write-erase/caddy-cloudflare/releases"><img src="https://img.shields.io/github/v/release/write-erase/caddy-cloudflare" alt="Release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/write-erase/caddy-cloudflare" alt="License: MIT"></a>
+</p>
+
+A Caddy Docker image with the Cloudflare DNS module built in, so Caddy can get and renew certificates through Cloudflare DNS-01 challenges, including for servers that aren't reachable from the internet.
 
 This is a fork of [CaddyBuilds/caddy-cloudflare](https://github.com/CaddyBuilds/caddy-cloudflare) that picks up security fixes sooner: it builds with the newest Go toolchain and the latest releases of security-sensitive Go modules, and rebuilds automatically when Go, those modules or Alpine packages release updates. It builds for `linux/amd64` and `linux/arm64`, with no slim variant.
 
 ## Table of Contents
 
+- [Quick Start](#quick-start)
 - [Features](#features)
 - [Usage](#usage)
   - [Using the Pre-built Docker Image](#using-the-pre-built-docker-image)
@@ -30,20 +37,28 @@ This is a fork of [CaddyBuilds/caddy-cloudflare](https://github.com/CaddyBuilds/
 - [Contributing](#contributing)
 - [License](#license)
 
+## Quick Start
+
+1. [Create a Cloudflare API token](#creating-a-cloudflare-api-token) with **Zone - Zone - Read** and **Zone - DNS - Edit** permissions.
+2. Write a `Caddyfile`, starting from one of the [sample Caddyfiles](#sample-caddyfiles).
+3. Save the [Docker Compose example](#using-the-pre-built-docker-image) as `docker-compose.yml` next to it, with your token in `CLOUDFLARE_API_TOKEN`.
+4. Start it:
+   ```sh
+   docker volume create caddy_data
+   docker compose up -d
+   ```
+
 ## Features
 
-- **Automated Builds**: Checks daily for new Caddy releases, new versions of the bundled plugin modules, new Go releases, new releases of security-sensitive Go modules, and a republished official Caddy image, and builds a new image when any of them changes.
-- **Continuous Integration**: Utilizes GitHub Actions for seamless CI/CD.
-- **Cloudflare DNS Integration**: Integrates Cloudflare DNS for automatic SSL certificate management.
+- **Cloudflare DNS-01 Certificates**: Caddy gets and renews TLS certificates through Cloudflare DNS instead of inbound HTTP, so it works for wildcard certificates (`*.example.com`) and for servers with no open port 80 or 443, such as behind NAT or on a private network.
 - **Cloudflare Proxy IP Trust**: Includes the [caddy-cloudflare-ip](https://github.com/WeidiDeng/caddy-cloudflare-ip) module to automatically trust Cloudflare’s proxy IP ranges, ensuring correct client IP addresses are passed through and logged.
 - **Combined Trusted Proxy Ranges**: Includes the [caddy-combine-ip-ranges](https://github.com/fvbommel/caddy-combine-ip-ranges) module, so you can trust Cloudflare's ranges together with your own (for example a local load balancer or private network).
 - **Cloudflare-Only Access**: Refuse requests that bypass Cloudflare and hit your server directly, with no IP list to maintain. See the [sample](#sample-caddyfile-for-cloudflare-only-access).
 - **Rate Limiting**: Includes the [caddy-ratelimit](https://github.com/mholt/caddy-ratelimit) module. It does nothing until you add a `rate_limit` block to your Caddyfile. Key it on `{client_ip}` with `trusted_proxies cloudflare` set so limits apply per real visitor, not per Cloudflare IP. See the [sample](#sample-caddyfile-with-rate-limiting).
 - **Security Patching**: Builds with the newest stable Go toolchain and forces the latest releases of security-sensitive Go modules (OpenTelemetry, go-jose, `golang.org/x/net`, `golang.org/x/crypto`, chi, klauspost/compress), so fixes land without waiting for Caddy to bump them. The image is rebuilt within a day of a new Go or module release, and whenever Alpine packages have updates. The module list is in [`security-modules.txt`](security-modules.txt).
+- **Automated Builds**: Checks daily for new Caddy releases, new versions of the bundled plugin modules, new Go releases, new releases of security-sensitive Go modules, and a republished official Caddy image, and builds a new image when any of them changes.
 - **Image Scanning**: The published image is scanned with [Trivy](https://trivy.dev) for both platforms daily and after every build, with results in the repository's Security tab. See [Automation and Security](#automation-and-security).
 - **Multi-Platform**: Builds `linux/amd64` (x86_64) and `linux/arm64` (ARM 64-bit) images. Caddy is cross-compiled natively for both, which keeps builds fast.
-- **Manual Trigger**: Allows manual triggering of the build process.
-- **Open Source**: Contributions are welcome under the MIT License.
 
 ## Usage
 
@@ -357,7 +372,7 @@ To configure the [ACME DNS challenge](https://caddyserver.com/docs/automatic-htt
   acme_dns cloudflare {env.CLOUDFLARE_API_TOKEN}
 }
 ```
-This configuration sets up the provider to use the Cloudflare DNS module with the API token provided as an environment variable. It ensures that your Caddy server can automatically issue and renew SSL certificates using DNS-01 challenges via Cloudflare.
+This configuration sets up the provider to use the Cloudflare DNS module with the API token provided as an environment variable. It ensures that your Caddy server can automatically issue and renew TLS certificates using DNS-01 challenges via Cloudflare.
 
 This setup is the same as specifying the provider in the [tls directive's ACME issuer](https://caddyserver.com/docs/caddyfile/directives/tls#acme) configuration.
 
