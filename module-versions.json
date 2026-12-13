@@ -1,5 +1,6 @@
 {
-  "last_changed": "2026-11-30T12:17:32.179752+00:00",
+  "last_changed": "2026-12-13T02:21:16.556684+00:00",
+  "go": "go1.27.5",
   "modules": {
     "github.com/caddy-dns/cloudflare": {
       "repo": "caddy-dns/cloudflare",
@@ -17,5 +18,18 @@
       "repo": "mholt/caddy-ratelimit",
       "version": "v0.1.0"
     }
+  },
+  "security_modules": {
+    "golang.org/x/net": "v0.65.0",
+    "golang.org/x/crypto": "v0.61.0",
+    "github.com/go-chi/chi/v5": "v5.5.0",
+    "github.com/go-jose/go-jose/v4": "v4.1.9",
+    "github.com/go-jose/go-jose/v3": "v3.0.5",
+    "go.opentelemetry.io/otel": "v1.48.0",
+    "go.opentelemetry.io/otel/sdk": "v1.48.0",
+    "go.opentelemetry.io/otel/sdk/log": "v1.48.0",
+    "go.opentelemetry.io/otel/trace": "v1.48.0",
+    "go.opentelemetry.io/otel/metric": "v1.48.0",
+    "github.com/klauspost/compress": "v1.20.5"
   }
 }
