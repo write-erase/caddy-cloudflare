@@ -3,7 +3,7 @@
 
 Deploy a hassle-free Caddy server with built-in support for Cloudflare DNS-01 ACME challenges. Streamline your SSL certificate management and ensure your server stays secure without manual updates, making it an effortless and reliable solution.
 
-This is a fork of [CaddyBuilds/caddy-cloudflare](https://github.com/CaddyBuilds/caddy-cloudflare) that picks up security fixes sooner: it builds with the newest Go toolchain and the latest releases of security-sensitive Go modules, and rebuilds automatically when Go, those modules or Alpine packages release fixes. It builds for `linux/amd64` and `linux/arm64`, with no slim variant.
+This is a fork of [CaddyBuilds/caddy-cloudflare](https://github.com/CaddyBuilds/caddy-cloudflare) that picks up security fixes sooner: it builds with the newest Go toolchain and the latest releases of security-sensitive Go modules, and rebuilds automatically when Go, those modules or Alpine packages release updates. It builds for `linux/amd64` and `linux/arm64`, with no slim variant.
 
 ## Table of Contents
 
@@ -39,7 +39,7 @@ This is a fork of [CaddyBuilds/caddy-cloudflare](https://github.com/CaddyBuilds/
 - **Combined Trusted Proxy Ranges**: Includes the [caddy-combine-ip-ranges](https://github.com/fvbommel/caddy-combine-ip-ranges) module, so you can trust Cloudflare's ranges together with your own (for example a local load balancer or private network).
 - **Cloudflare-Only Access**: Refuse requests that bypass Cloudflare and hit your server directly, with no IP list to maintain. See the [sample](#sample-caddyfile-for-cloudflare-only-access).
 - **Rate Limiting**: Includes the [caddy-ratelimit](https://github.com/mholt/caddy-ratelimit) module. It does nothing until you add a `rate_limit` block to your Caddyfile. Key it on `{client_ip}` with `trusted_proxies cloudflare` set so limits apply per real visitor, not per Cloudflare IP. See the [sample](#sample-caddyfile-with-rate-limiting).
-- **Security Patching**: Builds with the newest stable Go toolchain and forces the latest releases of security-sensitive Go modules (OpenTelemetry, go-jose, `golang.org/x/net`, `golang.org/x/crypto`, chi, klauspost/compress), so fixes land without waiting for Caddy to bump them. The image is rebuilt the day a new Go or module release comes out, and whenever Alpine packages have updates. The module list is in [`security-modules.txt`](security-modules.txt).
+- **Security Patching**: Builds with the newest stable Go toolchain and forces the latest releases of security-sensitive Go modules (OpenTelemetry, go-jose, `golang.org/x/net`, `golang.org/x/crypto`, chi, klauspost/compress), so fixes land without waiting for Caddy to bump them. The image is rebuilt within a day of a new Go or module release, and whenever Alpine packages have updates. The module list is in [`security-modules.txt`](security-modules.txt).
 - **Image Scanning**: The published image is scanned with [Trivy](https://trivy.dev) for both platforms daily and after every build, with results in the repository's Security tab. See [Automation and Security](#automation-and-security).
 - **Multi-Platform**: Builds `linux/amd64` (x86_64) and `linux/arm64` (ARM 64-bit) images. Caddy is cross-compiled natively for both, which keeps builds fast.
 - **Manual Trigger**: Allows manual triggering of the build process.
@@ -277,7 +277,13 @@ How it works:
 
 Before you use it:
 - **Not for Cloudflare Tunnel.** Tunneled traffic arrives from your local `cloudflared`, not from Cloudflare's IPs, so every request would be refused.
-- **Local traffic is refused too**, for example health checks or other containers calling Caddy directly. Exclude those addresses in the matcher, or give them a separate site block.
+- **Local traffic is refused too**, for example health checks or other containers calling Caddy directly. To allow private network addresses, add a condition to the matcher (conditions in one matcher must all be true):
+  ```
+  @direct {
+      vars {vars.client_ip} {remote_host}
+      not remote_ip private_ranges
+  }
+  ```
 - **This checks the source IP only.** For stronger protection, also allow ports 80 and 443 only from Cloudflare in your firewall, or use Cloudflare's [Authenticated Origin Pulls](https://developers.cloudflare.com/ssl/origin-configuration/authenticated-origin-pull/).
 
 ### Sample Caddyfile with Rate Limiting
@@ -411,6 +417,8 @@ A version tag such as `2.11.9` is republished with a new image digest whenever t
 ```sh
 docker inspect --format '{{ index .Config.Labels "caddy-build.reason" }}: {{ index .Config.Labels "caddy-build.details" }}' ghcr.io/write-erase/caddy-cloudflare:latest
 ```
+
+Images built before December 13, 2026 don't have these labels, so the command prints only `: ` for them.
 
 To pin an exact build, use its digest (`image: ghcr.io/write-erase/caddy-cloudflare@sha256:...`).
 
