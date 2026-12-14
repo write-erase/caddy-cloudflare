@@ -1,5 +1,5 @@
 {
-  "last_changed": "2026-12-13T02:21:16.556684+00:00",
+  "last_changed": "2026-12-14T13:55:01.019040+00:00",
   "go": "go1.27.5",
   "modules": {
     "github.com/caddy-dns/cloudflare": {
@@ -30,6 +30,6 @@
     "go.opentelemetry.io/otel/sdk/log": "v1.48.0",
     "go.opentelemetry.io/otel/trace": "v1.48.0",
     "go.opentelemetry.io/otel/metric": "v1.48.0",
-    "github.com/klauspost/compress": "v1.20.5"
+    "github.com/klauspost/compress": "v1.21.0"
   }
 }
