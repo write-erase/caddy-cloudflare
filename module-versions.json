@@ -1,5 +1,5 @@
 {
-  "last_changed": "2026-12-14T13:55:01.019040+00:00",
+  "last_changed": "2026-12-15T19:28:30.414821+00:00",
   "go": "go1.27.5",
   "modules": {
     "github.com/caddy-dns/cloudflare": {
@@ -21,7 +21,7 @@
   },
   "security_modules": {
     "golang.org/x/net": "v0.65.0",
-    "golang.org/x/crypto": "v0.61.0",
+    "golang.org/x/crypto": "v0.62.0",
     "github.com/go-chi/chi/v5": "v5.5.0",
     "github.com/go-jose/go-jose/v4": "v4.1.9",
     "github.com/go-jose/go-jose/v3": "v3.0.5",
