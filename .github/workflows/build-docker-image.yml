@@ -31,7 +31,7 @@ on:
         type: boolean
         default: false
       build_reason:
-        description: 'Why this build was triggered (new_caddy_version/module_update/dependency_update/base_image_update/base_image_refresh/manual)'
+        description: 'Why this build was triggered (new_caddy_version/module_update/security_update/weekly_update/update/manual)'
         required: false
         type: string
         default: ''
@@ -213,6 +213,31 @@ jobs:
             docker run --rm --platform "${PLATFORM}" "${IMAGE}" caddy list-modules | grep -q "http.handlers.rate_limit"
           done
           echo "Build verification passed."
+
+      # The daily check compares new releases against these versions, so a manual
+      # or new-version build counts too. GO_TOOLCHAIN and GO_REPLACES are exactly
+      # what this build used.
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+
+      - name: Record the versions this build used
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          pip install -q requests
+          (cd scripts && python -m check_caddy_status --record)
+          git add module-versions.json
+          if git diff --staged --quiet; then
+            echo "Version tracking unchanged."
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git commit -q -m "chore: update version tracking [skip ci]"
+            git pull -q --rebase origin "${GITHUB_REF_NAME}"
+            git push -q origin "HEAD:${GITHUB_REF_NAME}"
+          fi
 
       # New version: create its release. Rebuild of an existing version: add a dated
       # line under "Rebuilds", so a changed image digest can be traced to its cause.

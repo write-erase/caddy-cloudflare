@@ -8,19 +8,22 @@ fixes, so upgrade to the latest release to receive them.
 
 ## How fixes reach the image
 
-This fork doesn't wait for Caddy to ship fixes. The daily
-[release check](.github/workflows/check-caddy-release.yml) rebuilds the image as soon as a
-fix is available from any of these:
+This fork doesn't wait for Caddy to ship fixes. Every build uses the newest stable Go
+release and forces the newest release of each security-sensitive Go module listed in
+[`security-modules.txt`](security-modules.txt), such as `golang.org/x/net` and
+`golang.org/x/crypto`.
 
-- **Go**: every build uses the newest stable Go release, and a new Go release triggers a
-  rebuild.
-- **Security-sensitive Go modules** listed in [`security-modules.txt`](security-modules.txt),
-  such as `golang.org/x/net` and `golang.org/x/crypto`: every build forces each one to its
-  newest release, and a new release of any of them triggers a rebuild.
-- **Caddy plugins**: a new version of a bundled plugin triggers a rebuild.
-- **Alpine packages**: [Base Image Refresh](.github/workflows/base-image-refresh.yml) checks
-  the published image daily and rebuilds when packages have updates. A republished official
-  `caddy` image also triggers a rebuild.
+The daily [release check](.github/workflows/check-caddy-release.yml) looks for updates to
+Go, those modules, the Caddy plugins, Alpine packages and the official `caddy` image, and
+scans the published image with Trivy. When it rebuilds depends on what the update fixes:
+
+- **Next day**: an update that fixes a critical, high or not-yet-scored vulnerability in
+  the image, as long as the fix can be installed now. New vulnerabilities often have no
+  score at first, so those count as urgent.
+- **Weekly (Sunday, 06:01 UTC)**: every other update, so people running the image aren't redeploying
+  every day.
+- **Not until a fix exists**: a vulnerability with no released fix. Rebuilding can't help,
+  so the check waits until the fix is published.
 
 Other Go modules inside the binary are updated when Caddy or a plugin updates them. Each
 rebuild is listed under **Rebuilds** in that version's
@@ -31,8 +34,8 @@ republish the same version tags, so pull again to get the fixes.
 
 [Trivy](https://trivy.dev) scans the published image for `linux/amd64` and `linux/arm64`
 daily and after every build. Findings that have been reviewed and accepted are listed, with
-reasons, in [`.trivyignore`](.trivyignore). A finding with a released fix clears on the
-rebuild that picks it up, normally within a day.
+reasons, in [`.trivyignore`](.trivyignore). A finding clears on the rebuild that picks up
+its fix: the next day for critical, high or unscored findings, otherwise on Sunday.
 
 ## Reporting a vulnerability
 

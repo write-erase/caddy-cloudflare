@@ -1,11 +1,18 @@
 """Entrypoint for the Caddy release and rebuild checker.
 
 Usage:
-    python -m check_caddy_status
-    python -m check_caddy_status --dry-run
+    python -m check_caddy_status            daily check: decide whether to rebuild now
+    python -m check_caddy_status --dry-run  same, without setting outputs
+    python -m check_caddy_status --record   after a build: save the versions it used
+
+Rebuild timing:
+    - a new Caddy version (or a missing image or platform): rebuild now
+    - a pending update that fixes a CRITICAL, HIGH or unscored finding: rebuild now
+    - any other pending update: wait for the weekly rebuild (WEEKLY_REBUILD_DAY, UTC)
 """
 
 import argparse
+import os
 import sys
 from datetime import datetime, timezone
 
@@ -16,14 +23,25 @@ from .github_api import get_latest_caddy_release
 from .http_client import TagCheckResult
 from .logger import log, set_action_output
 from .base_image import check_base_image_update
-from .modules import check_version_updates, save_module_versions
+from .findings import load_apk_upgradable, load_findings, urgent_fixes
+from .modules import check_version_updates, parse_go_replaces, save_module_versions
+
+# Weekly rebuild for updates that aren't urgent: the daily check's run on this UTC day
+# (0 = Monday ... 6 = Sunday). The check runs daily at 06:01 UTC.
+WEEKLY_REBUILD_DAY = 6
+WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
 
 def main():
     parser = argparse.ArgumentParser(description="Check Caddy release status and module updates")
     parser.add_argument("--dry-run", action="store_true", help="Run checks without setting outputs or saving state")
+    parser.add_argument("--record", action="store_true", help="Save the versions a build just used to module-versions.json")
     args = parser.parse_args()
     dry_run = args.dry_run
+
+    if args.record:
+        record_build_versions(dry_run)
+        return
 
     start_time = datetime.now(timezone.utc)
     log.info(f"--- Starting Caddy Check at {start_time.isoformat()} ---")
@@ -52,7 +70,7 @@ def main():
     if not official_image_ready:
         log.info("Result: Official image is not ready. No build triggered.")
         log.set_summary("Build Decision", "No — official image not ready")
-        _set_outputs(needs_build=False, version=latest_gh_tag, reason="none", details="", module_update=False, dry_run=dry_run)
+        _set_outputs(needs_build=False, version=latest_gh_tag, reason="none", details="", dry_run=dry_run)
         log.print_summary()
         sys.exit(0)
 
@@ -60,41 +78,69 @@ def main():
     log.info(f"\nStep 2: Checking custom image status...")
     custom_image_complete = _check_custom_image(docker_tag)
 
-    # Step 3: Check plugin, Go and security module versions
+    # Step 3: Check plugin, Go and security module versions against the last build
     log.info(f"\nStep 3: Checking plugin, Go and security module versions...")
     versions = check_version_updates()
-    if versions["state_changed"]:
-        save_module_versions(versions["state"], dry_run)
-    log.set_summary("Plugin Changes", "; ".join(versions["plugin_details"]) or "None")
-    log.set_summary("Go/Security Changes", "; ".join(versions["dependency_details"]) or "None")
+    log.set_summary("Plugin Updates", "; ".join(versions["plugin_details"]) or "None")
+    log.set_summary("Go/Security Updates", "; ".join(versions["dependency_details"]) or "None")
 
-    # Step 4: Check if the official image was republished. Only worth the requests
-    # when nothing above already forces a build.
-    base_detail = None
-    if custom_image_complete and not (versions["first_run"] or versions["plugin_details"] or versions["dependency_details"]):
-        log.info(f"\nStep 4: Checking whether the official image was republished...")
-        base_detail = check_base_image_update(docker_tag)
+    # Step 4: Alpine package updates and a republished official image
+    log.info(f"\nStep 4: Checking Alpine packages and the official image...")
+    apk = load_apk_upgradable()
+    alpine_detail = None
+    if apk is None:
+        log.warn("  Alpine package check unavailable")
+    elif apk["origins"]:
+        alpine_detail = "Alpine updates: " + ", ".join(sorted(apk["origins"]))
+    base_detail = check_base_image_update(docker_tag) if custom_image_complete else None
+    log.set_summary("Alpine Updates", alpine_detail or ("Unknown" if apk is None else "None"))
 
-    # Final decision, most significant reason first. Details list everything that changed.
+    pending = versions["plugin_details"] + versions["dependency_details"]
+    pending += [d for d in (alpine_detail, base_detail) if d]
+
+    # Step 5: Does a pending update fix a serious finding in the published image?
+    urgent, findings = [], None
+    if pending and custom_image_complete and not versions["first_run"]:
+        log.info(f"\nStep 5: Checking whether pending updates fix a critical, high or unscored finding...")
+        findings = load_findings()
+        if findings is None:
+            log.warn("  Scan results unavailable; rebuilding now rather than risk delaying a fix")
+        else:
+            urgent = urgent_fixes(findings, versions["go_changed"], versions["changed_modules"], apk)
+            log.info(f"  Urgent fixes: {', '.join(urgent) or 'none'}")
+        log.set_summary("Urgent Fixes", ", ".join(urgent) or ("Unknown (no scan)" if findings is None else "None"))
+
+    # Final decision, most significant reason first. Details list everything pending.
+    weekday = datetime.now(timezone.utc).weekday()
+    forced = os.environ.get("REBUILD_PENDING", "").lower() == "true"
     needs_build = True
-    build_details = "; ".join(versions["plugin_details"] + versions["dependency_details"])
+    build_details = "; ".join(pending)
     if not custom_image_complete:
         build_reason = "new_caddy_version"
-    elif versions["first_run"] or versions["plugin_details"]:
+    elif versions["first_run"]:
         build_reason = "module_update"
-    elif versions["dependency_details"]:
-        build_reason = "dependency_update"
-    elif base_detail:
-        build_reason = "base_image_update"
-        build_details = base_detail
+    elif not pending:
+        needs_build = False
+        build_reason = "none"
+    elif urgent:
+        build_reason = "security_update"
+        build_details = "fixes " + ", ".join(urgent) + "; " + build_details
+    elif findings is None:
+        build_reason = "update"
+    elif forced:
+        build_reason = "manual"
+    elif weekday == WEEKLY_REBUILD_DAY:
+        build_reason = "weekly_update"
     else:
         needs_build = False
         build_reason = "none"
+        log.info(f"\n{len(pending)} pending update(s) wait for the weekly rebuild on {WEEKDAYS[WEEKLY_REBUILD_DAY]}.")
+        log.set_summary("Waiting For Weekly", build_details)
         build_details = ""
 
     log.set_summary("Build Decision", f"{'Yes' if needs_build else 'No'} (reason: {build_reason})")
     _set_outputs(needs_build=needs_build, version=latest_gh_tag, reason=build_reason,
-                 details=build_details, module_update=versions["state_changed"], dry_run=dry_run)
+                 details=build_details, dry_run=dry_run)
     log.print_summary()
 
     end_time = datetime.now(timezone.utc)
@@ -184,12 +230,26 @@ def _check_custom_image(docker_tag):
     return custom_complete
 
 
-def _set_outputs(needs_build, version, reason, details, module_update, dry_run):
+def record_build_versions(dry_run):
+    """Saves the versions a build just used. The build passes its exact Go toolchain and
+    module overrides; plugin versions are looked up as the build resolved them."""
+    log.info("Recording the versions this build used...")
+    built_go = os.environ.get("GO_TOOLCHAIN", "")
+    versions = check_version_updates(
+        built_go=built_go if built_go.startswith("go") else None,
+        built_security=parse_go_replaces(os.environ.get("GO_REPLACES", "")) or None,
+    )
+    if versions["state_changed"]:
+        save_module_versions(versions["state"], dry_run)
+    else:
+        log.info("  Versions unchanged.")
+
+
+def _set_outputs(needs_build, version, reason, details, dry_run):
     set_action_output("NEEDS_BUILD", "true" if needs_build else "false", dry_run)
     set_action_output("LATEST_VERSION", version, dry_run)
     set_action_output("BUILD_REASON", reason, dry_run)
     set_action_output("BUILD_DETAILS", details, dry_run)
-    set_action_output("MODULE_UPDATE", "true" if module_update else "false", dry_run)
 
 
 if __name__ == "__main__":

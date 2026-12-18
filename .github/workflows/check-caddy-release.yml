@@ -1,17 +1,28 @@
 name: Check Caddy Releases and Trigger Build
 
-# Daily check that rebuilds the image when anything that goes into it changes:
+# Daily check that decides whether to rebuild the image, and when.
+#
+# Rebuild now:
 #   - a new Caddy release (once the official image is published for our platforms)
 #   - a missing image or platform for the current version
-#   - a new version of a bundled plugin module
-#   - a new Go release, or a new release of a module in security-modules.txt
-#   - the official Caddy image being republished after our last build
-# Versions are tracked in module-versions.json, committed whenever they change.
+#   - a pending update that fixes a CRITICAL, HIGH or unscored finding in the
+#     published image, and whose fix can be installed now
+# Rebuild in the weekly run (Sunday, see WEEKLY_REBUILD_DAY in the script):
+#   - any other pending update: plugin modules, Go, modules in security-modules.txt,
+#     Alpine packages, or a republished official Caddy image
+#
+# module-versions.json records the versions the last build used; the build
+# workflow updates it after each build.
 
 on:
   schedule:
-    - cron: '7 0 * * *'   # daily, 00:07 UTC (avoids the top of the hour, when GitHub's scheduler is busiest)
-  workflow_dispatch: # Allows manual triggering
+    - cron: '1 6 * * *'   # daily, 06:01 UTC
+  workflow_dispatch:
+    inputs:
+      rebuild_pending:
+        description: 'Rebuild now if any updates are pending, without waiting for the weekly rebuild'
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}
@@ -22,11 +33,48 @@ jobs:
     name: Check Caddy Release and Trigger Build if Needed
     runs-on: ubuntu-26.04
     permissions:
-      contents: write
+      contents: write   # needed to dispatch the build
+      packages: read    # needed to inspect the image on GHCR
 
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+
+      # Writes what the script needs to judge urgency. A failed step leaves its file
+      # out, and the script then errs on the side of rebuilding.
+      - name: Inspect the published image
+        continue-on-error: true
+        env:
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          IMAGE="ghcr.io/$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]'):latest"
+          OUT="${RUNNER_TEMP}/inspect"
+          mkdir -p "${OUT}"
+
+          # Alpine packages with an update available now. amd64 only: arm64 uses the same Alpine release.
+          if docker run --rm --pull always --platform linux/amd64 --user 0 --entrypoint sh "${IMAGE}" \
+               -c 'apk update -q >/dev/null 2>&1 && apk list --upgradable 2>/dev/null' > "${OUT}/apk.tmp"; then
+            mv "${OUT}/apk.tmp" "${OUT}/apk-upgradable.txt"
+            echo "Alpine packages with updates:"; cat "${OUT}/apk-upgradable.txt"
+          else
+            echo "::warning::Could not check Alpine packages in ${IMAGE}"
+          fi
+
+          # Findings with a fix that would justify rebuilding today
+          mkdir -p "${HOME}/.cache/trivy"
+          for PLATFORM in amd64 arm64; do
+            docker run --rm \
+              -e TRIVY_USERNAME -e TRIVY_PASSWORD \
+              -v "${HOME}/.cache/trivy:/root/.cache/trivy" \
+              -v "${PWD}:/work" -w /work -v "${OUT}:/out" \
+              aquasec/trivy:latest image --quiet --scanners vuln \
+              --image-src remote --platform "linux/${PLATFORM}" \
+              --ignore-unfixed --severity CRITICAL,HIGH,UNKNOWN \
+              --ignorefile .trivyignore \
+              --format json --output "/out/trivy-${PLATFORM}.json" "${IMAGE}" \
+              || echo "::warning::Trivy scan of linux/${PLATFORM} failed"
+          done
 
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -36,22 +84,15 @@ jobs:
       - name: Install Python dependencies
         run: pip install requests
 
-      - name: Check what changed since the last build
+      - name: Decide whether to rebuild
         id: check_script
         env:
           DOCKERHUB_REPOSITORY_NAME: ${{ vars.DOCKERHUB_REPOSITORY_NAME || secrets.DOCKERHUB_REPOSITORY_NAME }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INSPECT_DIR: ${{ runner.temp }}/inspect
+          REBUILD_PENDING: ${{ inputs.rebuild_pending || 'false' }}
         run: python -m check_caddy_status
         working-directory: scripts
-
-      - name: Commit updated version tracking
-        if: steps.check_script.outputs.MODULE_UPDATE == 'true'
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add module-versions.json
-          git diff --staged --quiet || git commit -m "chore: update version tracking [skip ci]"
-          git push
 
       - name: Trigger Build Workflow if Needed
         if: steps.check_script.outputs.NEEDS_BUILD == 'true'

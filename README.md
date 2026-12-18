@@ -9,7 +9,7 @@
 
 A Caddy Docker image with the Cloudflare DNS module built in, so Caddy can get and renew certificates through Cloudflare DNS-01 challenges, including for servers that aren't reachable from the internet.
 
-This is a fork of [CaddyBuilds/caddy-cloudflare](https://github.com/CaddyBuilds/caddy-cloudflare) that picks up security fixes sooner: it builds with the newest Go toolchain and the latest releases of security-sensitive Go modules, and rebuilds automatically when Go, those modules or Alpine packages release updates. It builds for `linux/amd64` and `linux/arm64`, with no slim variant.
+This is a fork of [CaddyBuilds/caddy-cloudflare](https://github.com/CaddyBuilds/caddy-cloudflare) that picks up security fixes sooner: it builds with the newest Go toolchain and the latest releases of security-sensitive Go modules, and rebuilds the next day for serious security fixes, and once a week for routine updates. It builds for `linux/amd64` and `linux/arm64`, with no slim variant.
 
 ## Table of Contents
 
@@ -55,8 +55,8 @@ This is a fork of [CaddyBuilds/caddy-cloudflare](https://github.com/CaddyBuilds/
 - **Combined Trusted Proxy Ranges**: Includes the [caddy-combine-ip-ranges](https://github.com/fvbommel/caddy-combine-ip-ranges) module, so you can trust Cloudflare's ranges together with your own (for example a local load balancer or private network).
 - **Cloudflare-Only Access**: Refuse requests that bypass Cloudflare and hit your server directly, with no IP list to maintain. See the [sample](#sample-caddyfile-for-cloudflare-only-access).
 - **Rate Limiting**: Includes the [caddy-ratelimit](https://github.com/mholt/caddy-ratelimit) module. It does nothing until you add a `rate_limit` block to your Caddyfile. Key it on `{client_ip}` with `trusted_proxies cloudflare` set so limits apply per real visitor, not per Cloudflare IP. See the [sample](#sample-caddyfile-with-rate-limiting).
-- **Security Patching**: Builds with the newest stable Go toolchain and forces the latest releases of security-sensitive Go modules (OpenTelemetry, go-jose, `golang.org/x/net`, `golang.org/x/crypto`, chi, klauspost/compress), so fixes land without waiting for Caddy to bump them. The image is rebuilt within a day of a new Go or module release, and whenever Alpine packages have updates. The module list is in [`security-modules.txt`](security-modules.txt).
-- **Automated Builds**: Checks daily for new Caddy releases, new versions of the bundled plugin modules, new Go releases, new releases of security-sensitive Go modules, and a republished official Caddy image, and builds a new image when any of them changes.
+- **Security Patching**: Builds with the newest stable Go toolchain and forces the latest releases of security-sensitive Go modules (OpenTelemetry, go-jose, `golang.org/x/net`, `golang.org/x/crypto`, chi, klauspost/compress), so fixes land without waiting for Caddy to bump them. The module list is in [`security-modules.txt`](security-modules.txt).
+- **Fewer, Smarter Rebuilds**: Checks daily for new Caddy releases and for updates to the plugins, Go, the security-sensitive Go modules, Alpine packages and the official Caddy image. A new Caddy release, or an update that fixes a critical, high or not-yet-scored vulnerability in the image, is built the next day. Everything else waits for one weekly rebuild on Sunday at 06:01 UTC, so you aren't redeploying every day.
 - **Image Scanning**: The published image is scanned with [Trivy](https://trivy.dev) for both platforms daily and after every build, with results in the repository's Security tab. See [Automation and Security](#automation-and-security).
 - **Multi-Platform**: Builds `linux/amd64` (x86_64) and `linux/arm64` (ARM 64-bit) images. Caddy is cross-compiled natively for both, which keeps builds fast.
 
@@ -119,7 +119,7 @@ services:
       - /home/docker/caddy/logs:/var/log/caddy # Optional, only needed if your Caddyfile writes logs to files.
     environment:
       - CLOUDFLARE_API_TOKEN=your_cloudflare_api_token
-      - TZ=America/Chicago
+      - TZ=UTC
     read_only: true
     tmpfs:
       - /tmp
@@ -427,7 +427,7 @@ The [caddy-cloudflare](https://github.com/write-erase/caddy-cloudflare/pkgs/cont
 
 ### Why Did a Digest Change?
 
-A version tag such as `2.11.9` is republished with a new image digest whenever the image is rebuilt without a new Caddy release: for a plugin update, a Go or security module release, Alpine package updates, or a republished official Caddy image. Each rebuild adds a dated line under **Rebuilds** in that version's [GitHub Release](https://github.com/write-erase/caddy-cloudflare/releases), and the image records why it was built:
+A version tag such as `2.11.9` is republished with a new image digest whenever the image is rebuilt without a new Caddy release: the next day for an update that fixes a critical, high or unscored vulnerability, and on Sunday at 06:01 UTC for other updates to the plugins, Go, the security modules, Alpine packages or the official Caddy image. Each rebuild adds a dated line under **Rebuilds** in that version's [GitHub Release](https://github.com/write-erase/caddy-cloudflare/releases), and the image records why it was built:
 
 ```sh
 docker inspect --format '{{ index .Config.Labels "caddy-build.reason" }}: {{ index .Config.Labels "caddy-build.details" }}' ghcr.io/write-erase/caddy-cloudflare:latest
@@ -452,9 +452,8 @@ These GitHub Actions workflows keep the image current:
 
 | Workflow | Schedule | What it does |
 | --- | --- | --- |
-| Check Caddy Releases and Trigger Build | Daily | Builds when any of these changes: a new Caddy release (once the official `caddy` image for it is published), the version Go resolves for a bundled plugin module (its latest release, or latest commit if it has no releases), the newest Go release, the latest release of a module in [`security-modules.txt`](security-modules.txt), or the official `caddy` image being republished after the last build. Versions are tracked in `module-versions.json`. |
-| Base Image Refresh | Daily | Checks the published image for Alpine package updates and rebuilds only if there are any. Run it manually and tick **force** to rebuild on demand. |
-| Build and Push Standard Docker Image | When triggered by the workflows above, or manually | Builds with the latest Go toolchain and security-sensitive Go modules, pushes to GHCR (and Docker Hub if configured), then pulls the image for each platform and checks its architecture and that the Cloudflare and rate-limit modules are loaded. It creates the version's GitHub Release, or adds a dated line under **Rebuilds** for a rebuild, and labels the image with why it was built. A failed build opens an issue labeled `build-failure`. You can add a note when running it manually. |
+| Check Caddy Releases and Trigger Build | Daily, 06:01 UTC | Looks for pending updates: a new Caddy release (once the official `caddy` image for it is published), a new version of a bundled plugin module (its latest release, or latest commit if it has no releases), a new Go release, a new release of a module in [`security-modules.txt`](security-modules.txt), Alpine package updates, or a republished official `caddy` image. It also scans the published image with Trivy. It builds the next day for a new Caddy release, or for an update that fixes a critical, high or unscored finding and can be installed now. Other updates wait for the weekly rebuild in Sunday's run. Run it manually and tick **rebuild pending** to build any pending updates right away. |
+| Build and Push Standard Docker Image | When triggered by the workflows above, or manually | Builds with the latest Go toolchain and security-sensitive Go modules, pushes to GHCR (and Docker Hub if configured), then pulls the image for each platform and checks its architecture and that the Cloudflare and rate-limit modules are loaded. It creates the version's GitHub Release, or adds a dated line under **Rebuilds** for a rebuild, labels the image with why it was built, and records the versions it used in `module-versions.json`. A failed build opens an issue labeled `build-failure`. You can add a note when running it manually. |
 | Scan Image | Daily and after each build | Scans `latest` for each platform with Trivy and uploads results to **Security > Code scanning**. |
 
 Findings that have been reviewed and accepted are listed, with reasons, in [`.trivyignore`](.trivyignore). See [`SECURITY.md`](SECURITY.md) for how fixes reach the image and how to report a vulnerability.
@@ -480,7 +479,7 @@ If you prefer to build your own Docker image, follow these steps.
 
 2. **Enable GitHub Actions**:
    - Go to the `Actions` tab and, if prompted, click "I understand my workflows, go ahead and enable them".
-   - Scheduled workflows are disabled in new forks. Open each scheduled workflow (Check Caddy Releases and Trigger Build, Base Image Refresh, Scan Image) and enable it if GitHub shows it as disabled.
+   - Scheduled workflows are disabled in new forks. Open each scheduled workflow (Check Caddy Releases and Trigger Build, Scan Image) and enable it if GitHub shows it as disabled.
    - Dependabot version updates are also off in forks. To get the weekly Actions updates, turn them on under `Settings` > `Advanced Security` > **Dependabot version updates**.
 
 3. **Run the first build**:
