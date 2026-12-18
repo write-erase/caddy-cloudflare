@@ -40,6 +40,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      # Runs the arm64 image's apk check below
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
+
       # Writes what the script needs to judge urgency. A failed step leaves its file
       # out, and the script then errs on the side of rebuilding.
       - name: Inspect the published image
@@ -52,14 +56,17 @@ jobs:
           OUT="${RUNNER_TEMP}/inspect"
           mkdir -p "${OUT}"
 
-          # Alpine packages with an update available now. amd64 only: arm64 uses the same Alpine release.
-          if docker run --rm --pull always --platform linux/amd64 --user 0 --entrypoint sh "${IMAGE}" \
-               -c 'apk update -q >/dev/null 2>&1 && apk list --upgradable 2>/dev/null' > "${OUT}/apk.tmp"; then
-            mv "${OUT}/apk.tmp" "${OUT}/apk-upgradable.txt"
-            echo "Alpine packages with updates:"; cat "${OUT}/apk-upgradable.txt"
-          else
-            echo "::warning::Could not check Alpine packages in ${IMAGE}"
-          fi
+          # Alpine packages with an update available now, per platform: Alpine builds each
+          # architecture separately, so an update can reach one platform days before the other.
+          for PLATFORM in amd64 arm64; do
+            if docker run --rm --pull always --platform "linux/${PLATFORM}" --user 0 --entrypoint sh "${IMAGE}" \
+                 -c 'apk update -q >/dev/null 2>&1 && apk list --upgradable 2>/dev/null' > "${OUT}/apk.tmp"; then
+              mv "${OUT}/apk.tmp" "${OUT}/apk-upgradable-${PLATFORM}.txt"
+              echo "Alpine packages with updates (${PLATFORM}):"; cat "${OUT}/apk-upgradable-${PLATFORM}.txt"
+            else
+              echo "::warning::Could not check Alpine packages in the linux/${PLATFORM} image"
+            fi
+          done
 
           # Findings with a fix that would justify rebuilding today
           mkdir -p "${HOME}/.cache/trivy"

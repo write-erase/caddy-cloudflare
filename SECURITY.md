@@ -36,6 +36,9 @@ republish the same version tags, so pull again to get the fixes.
 daily and after every build. Findings that have been reviewed and accepted are listed, with
 reasons, in [`.trivyignore`](.trivyignore). A finding clears on the rebuild that picks up
 its fix: the next day for critical, high or unscored findings, otherwise on Sunday.
+Alpine builds packages for each architecture separately, so a fix can reach the `linux/amd64`
+image days before `linux/arm64`. Until Alpine builds it for ARM, that finding stays open for
+`linux/arm64` only.
 
 ## Reporting a vulnerability
 

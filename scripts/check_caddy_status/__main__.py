@@ -23,7 +23,7 @@ from .github_api import get_latest_caddy_release
 from .http_client import TagCheckResult
 from .logger import log, set_action_output
 from .base_image import check_base_image_update
-from .findings import load_apk_upgradable, load_findings, urgent_fixes
+from .findings import describe_alpine, load_apk_upgradable, load_findings, urgent_fixes
 from .modules import check_version_updates, parse_go_replaces, save_module_versions
 
 # Weekly rebuild for updates that aren't urgent: the daily check's run on this UTC day
@@ -87,11 +87,9 @@ def main():
     # Step 4: Alpine package updates and a republished official image
     log.info(f"\nStep 4: Checking Alpine packages and the official image...")
     apk = load_apk_upgradable()
-    alpine_detail = None
+    alpine_detail = describe_alpine(apk)
     if apk is None:
         log.warn("  Alpine package check unavailable")
-    elif apk["origins"]:
-        alpine_detail = "Alpine updates: " + ", ".join(sorted(apk["origins"]))
     base_detail = check_base_image_update(docker_tag) if custom_image_complete else None
     log.set_summary("Alpine Updates", alpine_detail or ("Unknown" if apk is None else "None"))
 
